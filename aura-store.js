@@ -1,0 +1,534 @@
+/**
+ * AURA AR — Shared State, Category Caps & Periodic Bank Sync Engine
+ * Shared by both index.html (3D WebGL AR HUD) and mobile.html (Mobile Companion).
+ *
+ * NOTE: The bank account feed is a client-side simulation. To connect real
+ * banking data in production, replace `fetchBankFeedAdapter()` with a call to
+ * your backend wrapping an authorized aggregator (e.g., RBI Account Aggregator /
+ * Setu / Plaid / Salt Edge) over OAuth2.
+ */
+(function (global) {
+  'use strict';
+
+  const STORAGE_KEY = 'aura_ar_state_v2';
+
+  const ENVIRONMENTS = {
+    mall: {
+      id: 'mall',
+      label: 'Luxury Mall',
+      location: 'UB City Atrium, BLR',
+      geofence: 'Weekend Mall Cap',
+      allowanceLabel: 'Weekend Mall Allowance'
+    },
+    street: {
+      id: 'street',
+      label: 'Night Street',
+      location: 'Church Street Bazaar, BLR',
+      geofence: 'Evening Street Cap',
+      allowanceLabel: 'Street Market Allowance'
+    }
+  };
+
+  const CATEGORY_CAPS = {
+    'Style & Apparel': 12000,
+    Electronics: 10000,
+    'Dining & Cafes': 6000,
+    Groceries: 8000,
+    Transport: 4000
+  };
+
+  const CATEGORY_KEY_MAP = {
+    'Style & Apparel': 'Apparel',
+    Electronics: 'Tech',
+    'Dining & Cafes': 'Dining',
+    Groceries: 'Groceries',
+    Transport: 'Transport'
+  };
+
+  const SIMULATED_BANK_EVENTS = [
+    { name: 'Swiggy Instamart Auto-Debit', amount: 345, category: 'Groceries', mode: 'bank' },
+    { name: 'Namma Metro Smart Card', amount: 150, category: 'Transport', mode: 'bank' },
+    { name: 'Spotify Premium (UPI)', amount: 119, category: 'Electronics', mode: 'bank' },
+    { name: 'Third Wave Coffee UPI', amount: 260, category: 'Dining & Cafes', mode: 'bank' },
+    { name: 'Rapido Auto — Indiranagar', amount: 95, category: 'Transport', mode: 'bank' },
+    { name: 'Zara Online Refund', amount: -850, category: 'Style & Apparel', mode: 'bank' }
+  ];
+
+  function createInitialState() {
+    const now = Date.now();
+    const intervalHours = 3;
+    return {
+      environment: 'mall',
+      mallAllowance: 20000,
+      monthlyIncome: 65000,
+      savingsGoal: 25000,
+      currentDay: 14,
+      wishlist: [],
+      transactions: [
+        {
+          id: 'tx-seed-1',
+          name: 'Nature’s Basket Gourmet',
+          amount: 4810,
+          category: 'Groceries',
+          time: '12:50 PM',
+          timestamp: now - 35 * 60 * 1000,
+          source: 'mall',
+          syncStatus: 'synced'
+        },
+        {
+          id: 'tx-seed-2',
+          name: 'Uniqlo Supima Tee',
+          amount: 1990,
+          category: 'Style & Apparel',
+          time: '12:15 PM',
+          timestamp: now - 70 * 60 * 1000,
+          source: 'mall',
+          syncStatus: 'synced'
+        },
+        {
+          id: 'tx-seed-3',
+          name: 'Uber Premier — Mall',
+          amount: 420,
+          category: 'Transport',
+          time: '11:45 AM',
+          timestamp: now - 100 * 60 * 1000,
+          source: 'mall',
+          syncStatus: 'synced'
+        },
+        {
+          id: 'tx-seed-4',
+          name: 'Blue Tokai Cortado',
+          amount: 280,
+          category: 'Dining & Cafes',
+          time: '11:10 AM',
+          timestamp: now - 135 * 60 * 1000,
+          source: 'mall',
+          syncStatus: 'synced'
+        }
+      ],
+      bank: {
+        bankName: 'HDFC Bank (Simulated Feed)',
+        accountMask: '•••• 4821',
+        connected: true,
+        intervalHours,
+        lastSyncedAt: now - 42 * 60 * 1000,
+        nextSyncAt: now + (intervalHours * 3600 - 42 * 60) * 1000,
+        syncedAccountBalance: 48250,
+        syncCount: 4,
+        eventCursor: 0
+      },
+      // Historical baseline spending before today's session (for 30-day chart)
+      baselineCategoryTotals: {
+        Apparel: 2210,
+        Tech: 6800,
+        Dining: 3020,
+        Groceries: 290,
+        Transport: 1980
+      }
+    };
+  }
+
+  function loadState() {
+    try {
+      const raw = global.localStorage.getItem(STORAGE_KEY);
+      if (!raw) return createInitialState();
+      const parsed = JSON.parse(raw);
+      if (!parsed || !parsed.bank || !Array.isArray(parsed.transactions)) {
+        return createInitialState();
+      }
+      return parsed;
+    } catch (_) {
+      return createInitialState();
+    }
+  }
+
+  function saveState(state) {
+    try {
+      global.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch (_) {
+      // Ignore storage quota errors
+    }
+  }
+
+  const listeners = new Set();
+  let sseSource = null;
+  let connectedClients = 1;
+  let isLiveBackend = false;
+
+  function notifyListeners(event) {
+    listeners.forEach((cb) => {
+      try {
+        cb(event);
+      } catch (_) {
+        // Ignore subscriber error
+      }
+    });
+  }
+
+  function onUpdate(cb) {
+    listeners.add(cb);
+    return () => listeners.delete(cb);
+  }
+
+  function getSyncStatus() {
+    return { live: isLiveBackend, clients: connectedClients };
+  }
+
+  async function postApi(path, payload) {
+    if (!global.fetch || global.location.protocol === 'file:') return null;
+    try {
+      const res = await fetch(path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload || {})
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      if (data && data.state) {
+        saveState(data.state);
+      }
+      isLiveBackend = true;
+      return data;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function fetchServerInfo() {
+    if (!global.fetch || global.location.protocol === 'file:') return null;
+    try {
+      const res = await fetch('/api/info', { cache: 'no-store' });
+      if (!res.ok) return null;
+      return await res.json();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function connectLiveSync(onStateReplace) {
+    if (!global.EventSource || global.location.protocol === 'file:') return;
+    if (sseSource) {
+      try { sseSource.close(); } catch (_) {}
+    }
+    try {
+      sseSource = new EventSource('/api/events');
+      sseSource.onopen = () => {
+        isLiveBackend = true;
+        notifyListeners({ type: 'connection', live: true, clients: connectedClients });
+      };
+      sseSource.onmessage = (evt) => {
+        try {
+          const data = JSON.parse(evt.data);
+          isLiveBackend = true;
+          if (typeof data.clients === 'number') connectedClients = data.clients;
+          if (data.state) {
+            saveState(data.state);
+            if (typeof onStateReplace === 'function') onStateReplace(data.state, data.type, data.meta);
+          }
+          notifyListeners({
+            type: data.type || 'state',
+            state: data.state,
+            meta: data.meta,
+            clients: connectedClients,
+            live: true
+          });
+        } catch (_) {
+          // Ignore malformed event
+        }
+      };
+      sseSource.onerror = () => {
+        isLiveBackend = false;
+        notifyListeners({ type: 'connection', live: false, clients: connectedClients });
+      };
+    } catch (_) {
+      isLiveBackend = false;
+    }
+  }
+
+  function resetState() {
+    const fresh = createInitialState();
+    saveState(fresh);
+    postApi('/api/reset', {});
+    return fresh;
+  }
+
+  function getSessionSpend(state) {
+    return state.transactions.reduce((sum, tx) => sum + Number(tx.amount || 0), 0);
+  }
+
+  function getPendingSpend(state) {
+    return state.transactions
+      .filter((tx) => tx.syncStatus === 'pending')
+      .reduce((sum, tx) => sum + Number(tx.amount || 0), 0);
+  }
+
+  function getCategoryTotals(state) {
+    const totals = {
+      Apparel: state.baselineCategoryTotals.Apparel,
+      Tech: state.baselineCategoryTotals.Tech,
+      Dining: state.baselineCategoryTotals.Dining,
+      Groceries: state.baselineCategoryTotals.Groceries,
+      Transport: state.baselineCategoryTotals.Transport
+    };
+    state.transactions.forEach((tx) => {
+      const key = CATEGORY_KEY_MAP[tx.category] || 'Transport';
+      totals[key] += Number(tx.amount || 0);
+    });
+    return totals;
+  }
+
+  function getCategorySpentByName(state, categoryName) {
+    const totals = getCategoryTotals(state);
+    const key = CATEGORY_KEY_MAP[categoryName] || 'Transport';
+    return totals[key] || 0;
+  }
+
+  function getCategoryRemaining(state, categoryName) {
+    const cap = CATEGORY_CAPS[categoryName] || 10000;
+    const spent = getCategorySpentByName(state, categoryName);
+    return cap - spent;
+  }
+
+  /**
+   * Evaluates whether a proposed purchase crosses either the session allowance
+   * or its category cap so the UI can trigger the mandatory double-confirmation guard.
+   */
+  function evaluatePurchase(state, amount, category) {
+    const numAmount = Number(amount) || 0;
+    const currentSpent = getSessionSpend(state);
+    const projectedSpent = currentSpent + numAmount;
+    const allowanceRemaining = state.mallAllowance - currentSpent;
+    const crossesAllowance = projectedSpent > state.mallAllowance;
+    const allowanceOverage = Math.max(0, projectedSpent - state.mallAllowance);
+
+    const categoryCap = CATEGORY_CAPS[category] || 10000;
+    const categorySpent = getCategorySpentByName(state, category);
+    const categoryRemaining = categoryCap - categorySpent;
+    const crossesCategoryCap = categorySpent + numAmount > categoryCap;
+    const categoryOverage = Math.max(0, categorySpent + numAmount - categoryCap);
+
+    const requiresDoubleConfirm = crossesAllowance || crossesCategoryCap;
+
+    return {
+      amount: numAmount,
+      category,
+      currentSpent,
+      projectedSpent,
+      allowanceRemaining,
+      crossesAllowance,
+      allowanceOverage,
+      categoryCap,
+      categorySpent,
+      categoryRemaining,
+      crossesCategoryCap,
+      categoryOverage,
+      requiresDoubleConfirm,
+      workHours: Math.max(0.2, numAmount / 740).toFixed(1),
+      emi3Month: Math.round(numAmount / 3)
+    };
+  }
+
+  function addTransaction(state, { name, amount, category, source }) {
+    const numAmount = Number(amount);
+    if (!numAmount || numAmount <= 0) return null;
+
+    const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const tx = {
+      id: `tx-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      name: String(name || 'Quick Purchase').trim(),
+      amount: Math.round(numAmount),
+      category: category || 'Style & Apparel',
+      time: timeStr,
+      timestamp: Date.now(),
+      source: source || state.environment || 'mall',
+      syncStatus: 'pending'
+    };
+    state.transactions.unshift(tx);
+    saveState(state);
+    postApi('/api/tx', {
+      name: tx.name,
+      amount: tx.amount,
+      category: tx.category,
+      source: tx.source,
+      wishlistId: arguments[1] && arguments[1].wishlistId ? arguments[1].wishlistId : null
+    });
+    return tx;
+  }
+
+  function addWishlistItem(state, item) {
+    const entry = {
+      id: `wl-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      title: item.title,
+      price: Number(item.price) || 0,
+      category: item.category || 'Style & Apparel',
+      source: item.source || state.environment || 'mall',
+      addedAt: Date.now(),
+      expiresAt: Date.now() + 24 * 60 * 60 * 1000
+    };
+    state.wishlist.unshift(entry);
+    saveState(state);
+    postApi('/api/wishlist/add', entry);
+    return entry;
+  }
+
+  function removeWishlistItem(state, id) {
+    state.wishlist = state.wishlist.filter((item) => item.id !== id);
+    saveState(state);
+    postApi('/api/wishlist/remove', { id });
+  }
+
+  function setBankInterval(state, hours) {
+    const numeric = Number(hours);
+    state.bank.intervalHours = Number.isFinite(numeric) ? numeric : 3;
+    if (state.bank.intervalHours > 0) {
+      state.bank.nextSyncAt = Date.now() + state.bank.intervalHours * 3600 * 1000;
+    } else {
+      state.bank.nextSyncAt = null;
+    }
+    saveState(state);
+    postApi('/api/bank/interval', { hours: state.bank.intervalHours });
+  }
+
+  function setEnvironment(state, envId) {
+    state.environment = envId === 'street' ? 'street' : 'mall';
+    saveState(state);
+    postApi('/api/env', { environment: state.environment });
+  }
+
+  function setDay(state, day) {
+    state.currentDay = Math.max(1, Math.min(30, Number(day) || 14));
+    saveState(state);
+    postApi('/api/day', { day: state.currentDay });
+  }
+
+  /**
+   * Simulates a scheduled bank feed refresh (runs every 3h/5h or on manual trigger).
+   * Settles all pending local AR expenses against the bank balance and pulls one
+   * simulated external UPI/auto-debit transaction from the feed cursor.
+   */
+  function performBankSync(state, options = { injectExternal: true }) {
+    const now = Date.now();
+    const pendingItems = state.transactions.filter((tx) => tx.syncStatus === 'pending');
+    const pendingTotal = pendingItems.reduce((sum, tx) => sum + Number(tx.amount || 0), 0);
+
+    pendingItems.forEach((tx) => {
+      tx.syncStatus = 'synced';
+    });
+
+    state.bank.syncedAccountBalance = Math.max(0, state.bank.syncedAccountBalance - pendingTotal);
+
+    let pulledTx = null;
+    if (options.injectExternal) {
+      const sample = SIMULATED_BANK_EVENTS[state.bank.eventCursor % SIMULATED_BANK_EVENTS.length];
+      state.bank.eventCursor += 1;
+      const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      pulledTx = {
+        id: `bank-${now}-${state.bank.eventCursor}`,
+        name: sample.name,
+        amount: sample.amount,
+        category: sample.category,
+        time: timeStr,
+        timestamp: now,
+        source: 'bank',
+        syncStatus: 'synced'
+      };
+      state.transactions.unshift(pulledTx);
+      state.bank.syncedAccountBalance = Math.max(0, state.bank.syncedAccountBalance - sample.amount);
+    }
+
+    state.bank.lastSyncedAt = now;
+    state.bank.syncCount += 1;
+    state.bank.nextSyncAt =
+      state.bank.intervalHours > 0 ? now + state.bank.intervalHours * 3600 * 1000 : null;
+
+    saveState(state);
+    postApi('/api/bank/sync', { injectExternal: Boolean(options.injectExternal) });
+    return {
+      settledCount: pendingItems.length,
+      settledTotal: pendingTotal,
+      pulledTx,
+      syncedBalance: state.bank.syncedAccountBalance
+    };
+  }
+
+  function formatCountdown(msRemaining) {
+    if (msRemaining === null || msRemaining === undefined) return 'Manual only';
+    const totalSec = Math.max(0, Math.floor(msRemaining / 1000));
+    const hrs = Math.floor(totalSec / 3600);
+    const mins = Math.floor((totalSec % 3600) / 60);
+    const secs = totalSec % 60;
+    return `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  }
+
+  function formatINR(num) {
+    const abs = Math.abs(Math.round(Number(num) || 0));
+    const sign = Number(num) < 0 ? '-' : '';
+    return `${sign}₹${abs.toLocaleString('en-IN')}`;
+  }
+
+  function formatRelativeTime(ts) {
+    const diffMin = Math.max(0, Math.floor((Date.now() - ts) / 60000));
+    if (diffMin < 1) return 'just now';
+    if (diffMin < 60) return `${diffMin}m ago`;
+    const hrs = Math.floor(diffMin / 60);
+    return `${hrs}h ${diffMin % 60}m ago`;
+  }
+
+  /**
+   * Computes projected category spending for any day 1..30 using a realistic
+   * weekday/weekend weighted cumulative curve instead of linear scaling.
+   */
+  function getTotalsForDay(state, day) {
+    const base = getCategoryTotals(state);
+    const targetDay = Math.max(1, Math.min(30, Number(day) || 14));
+    const weightForDay = (d) => {
+      const dow = d % 7;
+      // Weekend spikes (Sat/Sun)
+      return dow === 6 || dow === 0 ? 1.55 : dow === 5 ? 1.25 : 0.85;
+    };
+    let cumTarget = 0;
+    let cumRef = 0;
+    for (let d = 1; d <= 30; d++) {
+      const w = weightForDay(d);
+      if (d <= targetDay) cumTarget += w;
+      if (d <= 14) cumRef += w;
+    }
+    const factor = cumTarget / cumRef;
+    const out = {};
+    Object.keys(base).forEach((k) => {
+      out[k] = Math.round(base[k] * factor);
+    });
+    return out;
+  }
+
+  global.AuraStore = {
+    STORAGE_KEY,
+    ENVIRONMENTS,
+    CATEGORY_CAPS,
+    CATEGORY_KEY_MAP,
+    loadState,
+    saveState,
+    resetState,
+    getSessionSpend,
+    getPendingSpend,
+    getCategoryTotals,
+    getCategorySpentByName,
+    getCategoryRemaining,
+    evaluatePurchase,
+    addTransaction,
+    addWishlistItem,
+    removeWishlistItem,
+    setBankInterval,
+    setEnvironment,
+    setDay,
+    performBankSync,
+    connectLiveSync,
+    fetchServerInfo,
+    onUpdate,
+    getSyncStatus,
+    formatCountdown,
+    formatINR,
+    formatRelativeTime,
+    getTotalsForDay
+  };
+})(window);

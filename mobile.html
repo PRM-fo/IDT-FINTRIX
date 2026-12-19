@@ -1,0 +1,701 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#080d18" />
+  <title>AURA Live — Companion Expense Tracker</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: #070c16;
+      color: #f8fafc;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      min-height: 100%;
+    }
+    .mono { font-family: 'JetBrains Mono', monospace; }
+    .glass {
+      background: rgba(15, 23, 42, 0.78);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(56, 189, 248, 0.22);
+    }
+    .glass-danger {
+      background: rgba(34, 10, 18, 0.92);
+      backdrop-filter: blur(16px);
+      border: 1px solid rgba(251, 113, 133, 0.5);
+    }
+    @keyframes flashNew {
+      0% { background: rgba(16, 185, 129, 0.38); transform: scale(1.02); }
+      100% { background: rgba(15, 23, 42, 0.72); transform: scale(1); }
+    }
+    .tx-new { animation: flashNew 1.35s ease-out; }
+    @keyframes slideUp {
+      from { transform: translateY(18px); opacity: 0; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+    .view-enter { animation: slideUp 0.2s ease-out; }
+    .safe-pb { padding-bottom: calc(5.2rem + env(safe-area-inset-bottom, 0px)); }
+    .safe-nav { padding-bottom: calc(0.5rem + env(safe-area-inset-bottom, 0px)); }
+  </style>
+</head>
+<body class="bg-[#070c16] text-slate-100">
+  <!-- Ambient Background Glow -->
+  <div class="fixed inset-0 pointer-events-none overflow-hidden z-0">
+    <div class="absolute -top-24 -left-16 w-72 h-72 rounded-full bg-cyan-500/12 blur-3xl"></div>
+    <div class="absolute top-40 -right-20 w-72 h-72 rounded-full bg-emerald-500/10 blur-3xl"></div>
+  </div>
+
+  <!-- Sticky Top App Header -->
+  <header class="sticky top-0 z-30 bg-[#070c16]/90 backdrop-blur-xl border-b border-slate-800/80 px-4 py-3">
+    <div class="max-w-lg mx-auto flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5">
+        <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-cyan-400 to-emerald-500 flex items-center justify-center text-slate-950 font-black text-sm shadow-lg shadow-cyan-500/20">
+          A
+        </div>
+        <div class="leading-tight">
+          <div class="text-xs font-extrabold tracking-wide text-white flex items-center gap-1.5">
+            <span>AURA LIVE</span>
+            <span id="live-pill" class="inline-flex items-center gap-1 text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/40">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+              <span id="live-label">Connecting</span>
+            </span>
+          </div>
+          <div class="text-[10px] text-slate-400" id="header-sub">Synced with 3D AR Simulation</div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-1.5">
+        <button id="env-toggle-btn" class="px-2.5 py-1.5 rounded-xl bg-slate-900 border border-slate-700 text-[11px] font-semibold text-cyan-200 active:scale-95 transition">
+          🏬 Mall
+        </button>
+        <a href="./index.html" class="px-2.5 py-1.5 rounded-xl bg-indigo-500/20 border border-indigo-400/40 text-[11px] font-semibold text-indigo-200" title="Open 3D Simulation">
+          3D ↗
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content Container -->
+  <main class="relative z-10 max-w-lg mx-auto px-4 pt-3 safe-pb space-y-3">
+    <!-- Hero Allowance Card (Visible on Live & Caps tabs) -->
+    <section id="hero-card" class="glass rounded-2xl p-4 shadow-xl transition-all duration-300">
+      <div class="flex items-start justify-between mb-2">
+        <div>
+          <div class="text-[10px] uppercase tracking-[0.16em] text-cyan-300 font-semibold" id="hero-cap-label">Weekend Mall Allowance</div>
+          <div class="mono text-3xl font-bold text-white tracking-tight mt-0.5" id="hero-remaining">₹12,500</div>
+          <div class="text-[11px] text-slate-400">remaining of <span class="mono text-slate-200" id="hero-total-cap">₹20,000</span></div>
+        </div>
+        <div class="text-right">
+          <div class="text-[10px] uppercase tracking-wider text-slate-400">Session Spend</div>
+          <div class="mono text-lg font-bold text-emerald-300" id="hero-spent">₹7,500</div>
+          <div class="text-[10px] text-amber-300 mono" id="hero-pending-badge">0 pending</div>
+        </div>
+      </div>
+      <div class="w-full h-2.5 rounded-full bg-slate-800/90 overflow-hidden border border-slate-700/70 mb-2">
+        <div id="hero-bar" class="h-full rounded-full bg-gradient-to-r from-emerald-400 via-cyan-400 to-sky-400 transition-all duration-500" style="width: 62.5%;"></div>
+      </div>
+      <div class="flex items-center justify-between text-[11px] text-slate-300">
+        <span>Bank: <strong class="mono text-sky-300" id="hero-bank-bal">₹48,250</strong></span>
+        <span>Next refresh: <strong class="mono text-slate-200" id="hero-bank-cd">02:18:00</strong></span>
+      </div>
+    </section>
+
+    <!-- TAB 1: LIVE TRANSACTION FEED -->
+    <section id="tab-live" class="view-enter space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <h2 class="text-xs font-bold uppercase tracking-wider text-slate-300">Real-Time Transaction Feed</h2>
+        <span class="mono text-[10px] text-slate-400" id="live-tx-count">4 transactions</span>
+      </div>
+
+      <!-- Filter Chips -->
+      <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+        <button data-filter="all" class="filter-btn px-3 py-1.5 rounded-full text-[11px] font-semibold bg-cyan-500/25 text-cyan-200 border border-cyan-400/50 shrink-0">All</button>
+        <button data-filter="mall" class="filter-btn px-3 py-1.5 rounded-full text-[11px] font-medium bg-slate-900 text-slate-400 border border-slate-700 shrink-0">🏬 Mall</button>
+        <button data-filter="street" class="filter-btn px-3 py-1.5 rounded-full text-[11px] font-medium bg-slate-900 text-slate-400 border border-slate-700 shrink-0">🌃 Street</button>
+        <button data-filter="bank" class="filter-btn px-3 py-1.5 rounded-full text-[11px] font-medium bg-slate-900 text-slate-400 border border-slate-700 shrink-0">🏦 Bank</button>
+      </div>
+
+      <div id="live-feed-list" class="space-y-2"></div>
+    </section>
+
+    <!-- TAB 2: QUICK LOG EXPENSE -->
+    <section id="tab-log" class="hidden view-enter space-y-3">
+      <div class="glass rounded-2xl p-4">
+        <h2 class="text-sm font-bold text-white mb-1">Log Expense</h2>
+        <p class="text-[11px] text-slate-400 mb-3">Logs sync live to the 3D AR simulation and trigger the 2-step guard if over cap.</p>
+
+        <div class="space-y-3 text-xs">
+          <div>
+            <label class="block text-slate-300 mb-1">Merchant / Item</label>
+            <input id="m-item-name" type="text" placeholder="e.g., Blue Tokai Iced Latte" class="w-full px-3 py-2.5 rounded-xl bg-slate-950/90 border border-slate-700 text-white focus:outline-none focus:border-cyan-400" />
+          </div>
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-slate-300 mb-1">Amount (₹)</label>
+              <input id="m-item-amt" type="number" inputmode="numeric" placeholder="450" min="1" class="w-full px-3 py-2.5 rounded-xl bg-slate-950/90 border border-slate-700 text-white mono focus:outline-none focus:border-cyan-400" />
+            </div>
+            <div>
+              <label class="block text-slate-300 mb-1">Category</label>
+              <select id="m-item-cat" class="w-full px-3 py-2.5 rounded-xl bg-slate-950/90 border border-slate-700 text-white focus:outline-none focus:border-cyan-400">
+                <option value="Style & Apparel">Style &amp; Apparel</option>
+                <option value="Electronics">Electronics</option>
+                <option value="Dining & Cafes">Dining &amp; Cafes</option>
+                <option value="Groceries">Groceries</option>
+                <option value="Transport">Transport</option>
+              </select>
+            </div>
+          </div>
+          <button id="m-log-submit" class="w-full py-3 rounded-xl bg-gradient-to-r from-cyan-500 to-emerald-500 text-slate-950 font-bold text-sm active:scale-[0.99] transition">
+            Add to Live Ledger
+          </button>
+        </div>
+      </div>
+
+      <div class="glass rounded-2xl p-4">
+        <div class="text-[11px] font-bold uppercase tracking-wider text-slate-300 mb-2">Quick Tap Showcase Presets</div>
+        <div class="grid grid-cols-2 gap-2">
+          <button data-qname="AETHER Carbon Runner V2" data-qamt="8499" data-qcat="Style & Apparel" data-qsrc="mall" class="quick-btn p-2.5 rounded-xl bg-slate-900/90 border border-slate-700/80 text-left active:scale-95 transition">
+            <div class="text-[11px] font-semibold text-white truncate">Sneaker Drop</div>
+            <div class="mono text-xs text-emerald-300 font-bold">₹8,499</div>
+          </button>
+          <button data-qname="SONIC ANC Pro Studio" data-qamt="14990" data-qcat="Electronics" data-qsrc="mall" class="quick-btn p-2.5 rounded-xl bg-rose-950/40 border border-rose-500/35 text-left active:scale-95 transition">
+            <div class="text-[11px] font-semibold text-rose-100 truncate">ANC Headphones</div>
+            <div class="mono text-xs text-rose-300 font-bold">₹14,990 ⚠</div>
+          </button>
+          <button data-qname="Masala Chai & Momos" data-qamt="220" data-qcat="Dining & Cafes" data-qsrc="street" class="quick-btn p-2.5 rounded-xl bg-slate-900/90 border border-slate-700/80 text-left active:scale-95 transition">
+            <div class="text-[11px] font-semibold text-white truncate">Chai &amp; Momos</div>
+            <div class="mono text-xs text-amber-300 font-bold">₹220</div>
+          </button>
+          <button data-qname="KALA Graphic Zip Hoodie" data-qamt="3499" data-qcat="Style & Apparel" data-qsrc="street" class="quick-btn p-2.5 rounded-xl bg-slate-900/90 border border-slate-700/80 text-left active:scale-95 transition">
+            <div class="text-[11px] font-semibold text-white truncate">Street Hoodie</div>
+            <div class="mono text-xs text-cyan-300 font-bold">₹3,499</div>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: BANK ACCOUNT AUTO-SYNC -->
+    <section id="tab-bank" class="hidden view-enter space-y-3">
+      <div class="glass rounded-2xl p-4">
+        <div class="flex items-start justify-between mb-3">
+          <div>
+            <div class="text-xs font-bold text-white flex items-center gap-1.5">🏦 <span id="m-bank-name">HDFC Bank •••• 4821</span></div>
+            <div class="text-[10px] text-amber-300 mt-0.5">Simulated Feed • Ready for Account Aggregator API</div>
+          </div>
+          <span class="text-[10px] font-bold text-emerald-300 bg-emerald-500/15 border border-emerald-400/35 px-2 py-0.5 rounded-full">Linked</span>
+        </div>
+
+        <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-3.5 mb-3">
+          <div class="text-[10px] text-slate-400 uppercase tracking-wider">Last Synced Account Balance</div>
+          <div class="mono text-3xl font-bold text-white mt-0.5" id="m-bank-balance">₹48,250</div>
+          <div class="flex items-center justify-between text-[11px] mt-2 pt-2 border-t border-slate-800">
+            <span class="text-slate-400">Pending AR Spends: <strong class="mono text-amber-300" id="m-bank-pending">₹0</strong></span>
+            <span class="text-slate-400">Last: <strong class="text-slate-200" id="m-bank-last">42m ago</strong></span>
+          </div>
+        </div>
+
+        <div class="mb-3">
+          <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">Refresh Interval (Batched Statement)</div>
+          <div class="grid grid-cols-4 gap-1.5">
+            <button data-interval="1" class="m-interval-btn py-2 rounded-xl text-xs font-medium bg-slate-900 text-slate-300 border border-slate-700">1 hr</button>
+            <button data-interval="3" class="m-interval-btn py-2 rounded-xl text-xs font-semibold bg-sky-500/25 text-sky-200 border border-sky-400/50">3 hrs</button>
+            <button data-interval="5" class="m-interval-btn py-2 rounded-xl text-xs font-medium bg-slate-900 text-slate-300 border border-slate-700">5 hrs</button>
+            <button data-interval="0" class="m-interval-btn py-2 rounded-xl text-xs font-medium bg-slate-900 text-slate-300 border border-slate-700">Manual</button>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between bg-slate-900/80 border border-slate-800 rounded-xl px-3.5 py-2.5 mb-3 text-xs">
+          <span class="text-slate-300">Next Auto-Refresh</span>
+          <span class="mono font-bold text-sky-300" id="m-bank-countdown">02:18:00</span>
+        </div>
+
+        <button id="m-sync-now-btn" class="w-full py-3 rounded-xl bg-gradient-to-r from-sky-500 to-cyan-400 text-slate-950 font-bold text-sm active:scale-[0.99] transition">
+          ↻ Sync Bank Details Now
+        </button>
+      </div>
+    </section>
+
+    <!-- TAB 4: 24H HOLD WISHLIST -->
+    <section id="tab-hold" class="hidden view-enter space-y-3">
+      <div class="flex items-center justify-between">
+        <h2 class="text-xs font-bold uppercase tracking-wider text-amber-300">24h Impulse Cool-Off Holds</h2>
+        <span class="mono text-[10px] text-slate-400" id="m-hold-count">0 items</span>
+      </div>
+      <div id="m-hold-list" class="space-y-2"></div>
+    </section>
+
+    <!-- TAB 5: CATEGORY CAPS & DEMO RESET -->
+    <section id="tab-caps" class="hidden view-enter space-y-3">
+      <div class="glass rounded-2xl p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-xs font-bold uppercase tracking-wider text-slate-300">Category Caps Breakdown</h2>
+          <span class="text-[10px] text-slate-400">Live from AR + Bank</span>
+        </div>
+        <div id="m-caps-list" class="space-y-3"></div>
+      </div>
+
+      <button id="m-reset-btn" class="w-full py-2.5 rounded-xl bg-rose-950/60 border border-rose-500/40 text-rose-200 font-semibold text-xs">
+        Reset Demo Data Across All Devices
+      </button>
+    </section>
+  </main>
+
+  <!-- Toast Banner -->
+  <div id="m-toast" class="fixed top-16 left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 transition-all duration-250 max-w-[92vw]">
+    <div id="m-toast-inner" class="glass px-4 py-2 rounded-full text-xs font-semibold text-white shadow-2xl whitespace-nowrap truncate">
+      Updated
+    </div>
+  </div>
+
+  <!-- Double-Confirmation Over-Budget Guard Modal -->
+  <div id="m-dc-modal" class="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md hidden items-end sm:items-center justify-center p-3">
+    <div class="glass-danger rounded-2xl p-4 w-full max-w-md mb-1">
+      <div class="flex items-center justify-between mb-2">
+        <span id="m-dc-pill" class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-rose-500/25 text-rose-200 border border-rose-400/50">
+          Step 1 of 2 • Budget Warning
+        </span>
+        <button id="m-dc-close" class="text-slate-400 text-sm px-2 py-0.5 rounded-lg bg-slate-800">✕</button>
+      </div>
+
+      <div id="m-dc-step1">
+        <h3 class="text-base font-bold text-white" id="m-dc-title">Cap Exceeded</h3>
+        <p class="text-xs text-rose-200/90 mt-0.5 mb-3" id="m-dc-reason"></p>
+        <div class="bg-slate-950/80 border border-rose-500/30 rounded-xl p-3 space-y-1.5 text-xs mb-3">
+          <div class="flex justify-between"><span class="text-slate-400">Amount</span><strong class="mono text-white" id="m-dc-amt">₹0</strong></div>
+          <div class="flex justify-between"><span class="text-slate-400">Allowance Left</span><span class="mono text-slate-200" id="m-dc-rem">₹0</span></div>
+          <div class="flex justify-between"><span class="text-slate-400">Category Left</span><span class="mono text-amber-300" id="m-dc-catrem">₹0</span></div>
+          <div class="flex justify-between pt-1 border-t border-slate-800"><span class="text-rose-300 font-semibold">Overage</span><strong class="mono text-rose-400" id="m-dc-over">+₹0</strong></div>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <button id="m-dc-hold" class="py-2.5 rounded-xl bg-amber-500/20 border border-amber-400/45 text-amber-200 font-bold text-xs">⏳ 24h Hold</button>
+          <button id="m-dc-next" class="py-2.5 rounded-xl bg-rose-500/30 border border-rose-400/50 text-rose-100 font-bold text-xs">Ask Again →</button>
+        </div>
+      </div>
+
+      <div id="m-dc-step2" class="hidden">
+        <h3 class="text-base font-bold text-rose-200 mb-1">Final Confirmation</h3>
+        <p class="text-xs text-slate-300 mb-3">
+          Are you completely sure you want to log <strong class="mono text-white" id="m-dc-s2-amt">₹0</strong> for <strong class="text-white" id="m-dc-s2-name">Item</strong>?
+        </p>
+        <label class="flex items-start gap-2.5 bg-slate-950/80 border border-rose-500/35 rounded-xl p-3 mb-3">
+          <input type="checkbox" id="m-dc-ack" class="mt-0.5 w-4 h-4 accent-rose-500" />
+          <span class="text-xs text-slate-200">I confirm exceeding my allowance/category cap.</span>
+        </label>
+        <div class="grid grid-cols-2 gap-2">
+          <button id="m-dc-back" class="py-2.5 rounded-xl bg-slate-800 text-slate-200 font-semibold text-xs">← Back</button>
+          <button id="m-dc-confirm" disabled class="py-2.5 rounded-xl bg-rose-600/40 text-rose-200/60 font-bold text-xs">Confirm (2s)</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Fixed Bottom Mobile Tab Bar -->
+  <nav class="fixed bottom-0 inset-x-0 z-30 bg-[#090f1d]/95 backdrop-blur-xl border-t border-slate-800 safe-nav">
+    <div class="max-w-lg mx-auto grid grid-cols-5 px-2 pt-2">
+      <button data-tab="live" class="nav-btn flex flex-col items-center gap-0.5 py-1 text-cyan-300">
+        <span class="text-base">⚡</span>
+        <span class="text-[10px] font-bold">Live</span>
+      </button>
+      <button data-tab="log" class="nav-btn flex flex-col items-center gap-0.5 py-1 text-slate-400">
+        <span class="text-base">➕</span>
+        <span class="text-[10px] font-medium">Log</span>
+      </button>
+      <button data-tab="bank" class="nav-btn flex flex-col items-center gap-0.5 py-1 text-slate-400">
+        <span class="text-base">🏦</span>
+        <span class="text-[10px] font-medium">Bank</span>
+      </button>
+      <button data-tab="hold" class="nav-btn flex flex-col items-center gap-0.5 py-1 text-slate-400 relative">
+        <span class="text-base">⏳</span>
+        <span class="text-[10px] font-medium">Hold</span>
+        <span id="nav-hold-badge" class="hidden absolute top-0 right-4 w-4 h-4 rounded-full bg-amber-400 text-slate-950 text-[9px] font-black flex items-center justify-center">0</span>
+      </button>
+      <button data-tab="caps" class="nav-btn flex flex-col items-center gap-0.5 py-1 text-slate-400">
+        <span class="text-base">📊</span>
+        <span class="text-[10px] font-medium">Caps</span>
+      </button>
+    </div>
+  </nav>
+
+  <script src="./aura-store.js"></script>
+  <script>
+    let state = AuraStore.loadState();
+    let activeTab = 'live';
+    let feedFilter = 'all';
+    let lastTopTxId = state.transactions[0] ? state.transactions[0].id : null;
+    let flashTxId = null;
+    let pendingPurchase = null;
+    let dcTimer = null;
+    let dcRemain = 0;
+
+    function showToast(msg, isWarn = false) {
+      const el = document.getElementById('m-toast');
+      const inner = document.getElementById('m-toast-inner');
+      inner.textContent = msg;
+      inner.className = isWarn
+        ? 'glass-danger px-4 py-2 rounded-full text-xs font-semibold text-rose-200 shadow-2xl whitespace-nowrap truncate'
+        : 'glass px-4 py-2 rounded-full text-xs font-semibold text-emerald-200 shadow-2xl whitespace-nowrap truncate border-emerald-400/40';
+      el.classList.remove('opacity-0');
+      el.classList.add('opacity-100');
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => {
+        el.classList.add('opacity-0');
+        el.classList.remove('opacity-100');
+      }, 2400);
+    }
+
+    function switchTab(tab) {
+      activeTab = tab;
+      ['live', 'log', 'bank', 'hold', 'caps'].forEach((t) => {
+        document.getElementById(`tab-${t}`).classList.toggle('hidden', t !== tab);
+      });
+      document.getElementById('hero-card').classList.toggle('hidden', tab === 'bank' || tab === 'log');
+      document.querySelectorAll('.nav-btn').forEach((btn) => {
+        const act = btn.dataset.tab === tab;
+        btn.className = act
+          ? 'nav-btn flex flex-col items-center gap-0.5 py-1 text-cyan-300 relative'
+          : 'nav-btn flex flex-col items-center gap-0.5 py-1 text-slate-400 relative';
+      });
+    }
+
+    document.querySelectorAll('.nav-btn').forEach((btn) => {
+      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    });
+
+    document.querySelectorAll('.filter-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        feedFilter = btn.dataset.filter;
+        document.querySelectorAll('.filter-btn').forEach((b) => {
+          const act = b.dataset.filter === feedFilter;
+          b.className = act
+            ? 'filter-btn px-3 py-1.5 rounded-full text-[11px] font-semibold bg-cyan-500/25 text-cyan-200 border border-cyan-400/50 shrink-0'
+            : 'filter-btn px-3 py-1.5 rounded-full text-[11px] font-medium bg-slate-900 text-slate-400 border border-slate-700 shrink-0';
+        });
+        renderLiveFeed();
+      });
+    });
+
+    document.getElementById('env-toggle-btn').addEventListener('click', () => {
+      const next = state.environment === 'street' ? 'mall' : 'street';
+      AuraStore.setEnvironment(state, next);
+      renderAll();
+      showToast(`Switched mode to ${AuraStore.ENVIRONMENTS[next].label}`);
+    });
+
+    // Double-confirm guard
+    function attemptPurchase(purchase) {
+      const ev = AuraStore.evaluatePurchase(state, purchase.amount, purchase.category);
+      if (ev.requiresDoubleConfirm) {
+        pendingPurchase = { purchase, ev };
+        document.getElementById('m-dc-step1').classList.remove('hidden');
+        document.getElementById('m-dc-step2').classList.add('hidden');
+        document.getElementById('m-dc-pill').textContent = 'Step 1 of 2 • Budget Warning';
+        document.getElementById('m-dc-title').textContent = purchase.name;
+        const parts = [];
+        if (ev.crossesAllowance) parts.push(`allowance by ${AuraStore.formatINR(ev.allowanceOverage)}`);
+        if (ev.crossesCategoryCap) parts.push(`${purchase.category} cap by ${AuraStore.formatINR(ev.categoryOverage)}`);
+        document.getElementById('m-dc-reason').textContent = `Crosses ${parts.join(' and ')}.`;
+        document.getElementById('m-dc-amt').textContent = AuraStore.formatINR(ev.amount);
+        document.getElementById('m-dc-rem').textContent = AuraStore.formatINR(Math.max(0, ev.allowanceRemaining));
+        document.getElementById('m-dc-catrem').textContent = AuraStore.formatINR(Math.max(0, ev.categoryRemaining));
+        document.getElementById('m-dc-over').textContent = `+${AuraStore.formatINR(Math.max(ev.allowanceOverage, ev.categoryOverage))}`;
+        document.getElementById('m-dc-ack').checked = false;
+        const m = document.getElementById('m-dc-modal');
+        m.classList.remove('hidden'); m.classList.add('flex');
+        return;
+      }
+      finalizePurchase(purchase);
+    }
+
+    function finalizePurchase(purchase) {
+      const tx = AuraStore.addTransaction(state, purchase);
+      if (purchase.wishlistId) AuraStore.removeWishlistItem(state, purchase.wishlistId);
+      if (tx) flashTxId = tx.id;
+      renderAll();
+      showToast(`Logged ${AuraStore.formatINR(purchase.amount)} live`);
+      switchTab('live');
+    }
+
+    function closeDC() {
+      clearInterval(dcTimer);
+      pendingPurchase = null;
+      const m = document.getElementById('m-dc-modal');
+      m.classList.add('hidden'); m.classList.remove('flex');
+    }
+
+    function updateDCStep2() {
+      const ack = document.getElementById('m-dc-ack').checked;
+      const btn = document.getElementById('m-dc-confirm');
+      if (dcRemain > 0) {
+        btn.disabled = true; btn.textContent = `Confirm (${dcRemain}s)`;
+        btn.className = 'py-2.5 rounded-xl bg-rose-600/40 text-rose-200/60 font-bold text-xs';
+      } else if (!ack) {
+        btn.disabled = true; btn.textContent = 'Check box first';
+        btn.className = 'py-2.5 rounded-xl bg-rose-600/40 text-rose-200/60 font-bold text-xs';
+      } else {
+        btn.disabled = false; btn.textContent = 'Yes, Spend';
+        btn.className = 'py-2.5 rounded-xl bg-rose-500 text-white font-bold text-xs shadow-lg shadow-rose-500/30';
+      }
+    }
+
+    document.getElementById('m-dc-close').addEventListener('click', closeDC);
+    document.getElementById('m-dc-back').addEventListener('click', () => {
+      clearInterval(dcTimer);
+      document.getElementById('m-dc-step2').classList.add('hidden');
+      document.getElementById('m-dc-step1').classList.remove('hidden');
+      document.getElementById('m-dc-pill').textContent = 'Step 1 of 2 • Budget Warning';
+    });
+    document.getElementById('m-dc-next').addEventListener('click', () => {
+      if (!pendingPurchase) return;
+      document.getElementById('m-dc-step1').classList.add('hidden');
+      document.getElementById('m-dc-step2').classList.remove('hidden');
+      document.getElementById('m-dc-pill').textContent = 'Step 2 of 2 • Final Confirmation';
+      document.getElementById('m-dc-s2-amt').textContent = AuraStore.formatINR(pendingPurchase.purchase.amount);
+      document.getElementById('m-dc-s2-name').textContent = pendingPurchase.purchase.name;
+      dcRemain = 2; updateDCStep2();
+      clearInterval(dcTimer);
+      dcTimer = setInterval(() => {
+        dcRemain -= 1;
+        if (dcRemain <= 0) clearInterval(dcTimer);
+        updateDCStep2();
+      }, 1000);
+    });
+    document.getElementById('m-dc-ack').addEventListener('change', updateDCStep2);
+    document.getElementById('m-dc-hold').addEventListener('click', () => {
+      if (!pendingPurchase) return;
+      const p = pendingPurchase.purchase;
+      AuraStore.addWishlistItem(state, { title: p.name, price: p.amount, category: p.category, source: p.source });
+      closeDC(); renderAll(); showToast('Saved to 24h Hold');
+    });
+    document.getElementById('m-dc-confirm').addEventListener('click', () => {
+      if (!pendingPurchase) return;
+      const p = pendingPurchase.purchase;
+      closeDC(); finalizePurchase(p);
+    });
+
+    // Quick log & manual form
+    document.getElementById('m-log-submit').addEventListener('click', () => {
+      const name = document.getElementById('m-item-name').value.trim() || 'Quick Purchase';
+      const amount = parseFloat(document.getElementById('m-item-amt').value);
+      const category = document.getElementById('m-item-cat').value;
+      if (!amount || amount <= 0) { showToast('Enter valid ₹ amount', true); return; }
+      document.getElementById('m-item-name').value = '';
+      document.getElementById('m-item-amt').value = '';
+      attemptPurchase({ name, amount, category, source: state.environment || 'mall' });
+    });
+
+    document.querySelectorAll('.quick-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        attemptPurchase({
+          name: btn.dataset.qname,
+          amount: Number(btn.dataset.qamt),
+          category: btn.dataset.qcat,
+          source: btn.dataset.qsrc
+        });
+      });
+    });
+
+    document.querySelectorAll('.m-interval-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        AuraStore.setBankInterval(state, btn.dataset.interval);
+        updateBankSection();
+        showToast(state.bank.intervalHours > 0 ? `Auto-refresh every ${state.bank.intervalHours}h` : 'Manual sync only');
+      });
+    });
+
+    document.getElementById('m-sync-now-btn').addEventListener('click', () => {
+      const res = AuraStore.performBankSync(state, { injectExternal: true });
+      renderAll();
+      showToast(`Bank synced • ${res.settledCount} settled`);
+    });
+
+    document.getElementById('m-reset-btn').addEventListener('click', () => {
+      state = AuraStore.resetState();
+      renderAll();
+      showToast('Demo data reset across devices');
+    });
+
+    function renderLiveFeed() {
+      const list = document.getElementById('live-feed-list');
+      const filtered = state.transactions.filter((tx) => feedFilter === 'all' || tx.source === feedFilter);
+      document.getElementById('live-tx-count').textContent = `${filtered.length} transactions`;
+      if (!filtered.length) {
+        list.innerHTML = `<div class="glass rounded-2xl p-6 text-center text-xs text-slate-400">No transactions for this filter yet.</div>`;
+        return;
+      }
+      list.innerHTML = '';
+      filtered.forEach((tx) => {
+        const icon = tx.source === 'street' ? '🌃' : tx.source === 'bank' ? '🏦' : '🏬';
+        const badge = tx.syncStatus === 'pending'
+          ? '<span class="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-400/35">pending bank</span>'
+          : '<span class="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-400/30">synced</span>';
+        const row = document.createElement('div');
+        row.className = `glass rounded-2xl p-3 flex items-center justify-between gap-3 ${tx.id === flashTxId ? 'tx-new' : ''}`;
+        row.innerHTML = `
+          <div class="flex items-center gap-2.5 min-w-0">
+            <div class="w-9 h-9 rounded-xl bg-slate-900 border border-slate-700/80 flex items-center justify-center text-base shrink-0">${icon}</div>
+            <div class="min-w-0">
+              <div class="text-xs font-bold text-white truncate">${tx.name}</div>
+              <div class="text-[10px] text-slate-400 flex items-center gap-1.5 mt-0.5 flex-wrap">
+                <span>${tx.category}</span><span>•</span><span>${tx.time}</span>${badge}
+              </div>
+            </div>
+          </div>
+          <div class="mono text-sm font-bold ${tx.amount < 0 ? 'text-sky-300' : 'text-emerald-300'} shrink-0">
+            ${tx.amount < 0 ? '+' : '-'}${AuraStore.formatINR(Math.abs(tx.amount))}
+          </div>
+        `;
+        list.appendChild(row);
+      });
+    }
+
+    function renderHoldList() {
+      const box = document.getElementById('m-hold-list');
+      document.getElementById('m-hold-count').textContent = `${state.wishlist.length} items`;
+      const badge = document.getElementById('nav-hold-badge');
+      badge.textContent = state.wishlist.length;
+      badge.classList.toggle('hidden', state.wishlist.length === 0);
+
+      if (!state.wishlist.length) {
+        box.innerHTML = `<div class="glass rounded-2xl p-6 text-center text-xs text-slate-400">No items on 24h Cool-off Hold.<br/>Items held in the 3D simulation appear here instantly.</div>`;
+        return;
+      }
+      box.innerHTML = '';
+      state.wishlist.forEach((item) => {
+        const hrs = Math.max(1, Math.ceil((item.expiresAt - Date.now()) / 3600000));
+        const el = document.createElement('div');
+        el.className = 'glass rounded-2xl p-3.5 border-amber-500/30';
+        el.innerHTML = `
+          <div class="flex justify-between gap-2 mb-1">
+            <div class="text-xs font-bold text-white">${item.title}</div>
+            <div class="mono text-sm font-bold text-amber-300 shrink-0">${AuraStore.formatINR(item.price)}</div>
+          </div>
+          <div class="text-[10px] text-slate-400 mb-2.5">${item.category} • ${hrs}h cool-off remaining</div>
+          <div class="flex gap-2">
+            <button data-buy="${item.id}" class="flex-1 py-2 rounded-xl bg-emerald-500/20 text-emerald-300 border border-emerald-400/35 text-xs font-bold">Buy Now</button>
+            <button data-del="${item.id}" class="px-3 py-2 rounded-xl bg-slate-800 text-slate-300 text-xs">Remove</button>
+          </div>
+        `;
+        el.querySelector('[data-buy]').addEventListener('click', () => {
+          attemptPurchase({ name: item.title, amount: item.price, category: item.category, source: item.source, wishlistId: item.id });
+        });
+        el.querySelector('[data-del]').addEventListener('click', () => {
+          AuraStore.removeWishlistItem(state, item.id);
+          renderAll();
+        });
+        box.appendChild(el);
+      });
+    }
+
+    function renderCaps() {
+      const box = document.getElementById('m-caps-list');
+      box.innerHTML = '';
+      const colors = {
+        'Style & Apparel': 'from-emerald-400 to-teal-400',
+        Electronics: 'from-rose-400 to-amber-400',
+        'Dining & Cafes': 'from-cyan-400 to-sky-400',
+        Groceries: 'from-amber-400 to-yellow-300',
+        Transport: 'from-violet-400 to-indigo-400'
+      };
+      Object.entries(AuraStore.CATEGORY_CAPS).forEach(([cat, cap]) => {
+        const spent = AuraStore.getCategorySpentByName(state, cat);
+        const pct = Math.min(100, Math.round((spent / cap) * 100));
+        const over = spent > cap;
+        const row = document.createElement('div');
+        row.innerHTML = `
+          <div class="flex justify-between text-xs mb-1">
+            <span class="text-slate-200 font-medium">${cat}</span>
+            <span class="mono font-semibold ${over ? 'text-rose-400' : 'text-slate-300'}">${AuraStore.formatINR(spent)} / ${AuraStore.formatINR(cap)}</span>
+          </div>
+          <div class="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
+            <div class="h-full rounded-full bg-gradient-to-r ${over ? 'from-rose-500 to-rose-400' : colors[cat]}" style="width:${pct}%"></div>
+          </div>
+        `;
+        box.appendChild(row);
+      });
+    }
+
+    function updateBankSection() {
+      document.getElementById('m-bank-name').textContent = `${state.bank.bankName.replace(' (Simulated Feed)', '')} ${state.bank.accountMask}`;
+      document.getElementById('m-bank-balance').textContent = AuraStore.formatINR(state.bank.syncedAccountBalance);
+      document.getElementById('m-bank-pending').textContent = AuraStore.formatINR(AuraStore.getPendingSpend(state));
+      document.getElementById('m-bank-last').textContent = AuraStore.formatRelativeTime(state.bank.lastSyncedAt);
+      const ms = state.bank.nextSyncAt ? state.bank.nextSyncAt - Date.now() : null;
+      const cd = AuraStore.formatCountdown(ms);
+      document.getElementById('m-bank-countdown').textContent = cd;
+      document.getElementById('hero-bank-cd').textContent = cd;
+      document.getElementById('hero-bank-bal').textContent = AuraStore.formatINR(state.bank.syncedAccountBalance);
+      document.querySelectorAll('.m-interval-btn').forEach((btn) => {
+        const act = Number(btn.dataset.interval) === Number(state.bank.intervalHours);
+        btn.className = act
+          ? 'm-interval-btn py-2 rounded-xl text-xs font-semibold bg-sky-500/25 text-sky-200 border border-sky-400/50'
+          : 'm-interval-btn py-2 rounded-xl text-xs font-medium bg-slate-900 text-slate-300 border border-slate-700';
+      });
+    }
+
+    function renderAll() {
+      const envMeta = AuraStore.ENVIRONMENTS[state.environment || 'mall'];
+      document.getElementById('env-toggle-btn').textContent = state.environment === 'street' ? '🌃 Street' : '🏬 Mall';
+      document.getElementById('hero-cap-label').textContent = envMeta.allowanceLabel;
+
+      const spent = AuraStore.getSessionSpend(state);
+      const rem = Math.max(0, state.mallAllowance - spent);
+      const pctRem = Math.max(0, Math.min(100, (rem / state.mallAllowance) * 100));
+      document.getElementById('hero-remaining').textContent = AuraStore.formatINR(rem);
+      document.getElementById('hero-total-cap').textContent = AuraStore.formatINR(state.mallAllowance);
+      document.getElementById('hero-spent').textContent = AuraStore.formatINR(spent);
+      const pendingCount = state.transactions.filter((t) => t.syncStatus === 'pending').length;
+      document.getElementById('hero-pending-badge').textContent = `${pendingCount} pending sync`;
+
+      const bar = document.getElementById('hero-bar');
+      bar.style.width = `${pctRem}%`;
+      bar.className = pctRem < 20
+        ? 'h-full rounded-full bg-gradient-to-r from-rose-500 to-amber-400 transition-all duration-500'
+        : pctRem < 45
+          ? 'h-full rounded-full bg-gradient-to-r from-amber-400 to-yellow-300 transition-all duration-500'
+          : 'h-full rounded-full bg-gradient-to-r from-emerald-400 via-cyan-400 to-sky-400 transition-all duration-500';
+
+      renderLiveFeed();
+      renderHoldList();
+      renderCaps();
+      updateBankSection();
+    }
+
+    setInterval(updateBankSection, 1000);
+
+    window.addEventListener('storage', (e) => {
+      if (e.key === AuraStore.STORAGE_KEY) {
+        state = AuraStore.loadState();
+        renderAll();
+      }
+    });
+
+    renderAll();
+
+    AuraStore.connectLiveSync((newState, evtType, meta) => {
+      const incomingTop = newState.transactions && newState.transactions[0] ? newState.transactions[0].id : null;
+      state = newState;
+      if (evtType === 'tx_added' && incomingTop && incomingTop !== lastTopTxId) {
+        flashTxId = incomingTop;
+        const tx = meta && meta.tx ? meta.tx : newState.transactions[0];
+        showToast(`New live expense: ${tx.name} (${AuraStore.formatINR(tx.amount)})`);
+      } else if (evtType === 'bank_sync') {
+        showToast('Bank feed refreshed live');
+      } else if (evtType === 'reset') {
+        showToast('Demo state reset');
+      }
+      lastTopTxId = incomingTop;
+
+      const st = AuraStore.getSyncStatus();
+      document.getElementById('live-label').textContent = st.live ? `LIVE (${st.clients})` : 'LOCAL';
+      renderAll();
+    });
+  </script>
+</body>
+</html>

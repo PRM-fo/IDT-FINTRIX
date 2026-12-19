@@ -1,0 +1,6 @@
+# Runtime demo state & local logs
+aura-data.json
+*.log
+__pycache__/
+*.pyc
+.DS_Store

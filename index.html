@@ -1,0 +1,3102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AURA AR — Multi-Mode Spatial Expense Tracker</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Three.js r128 -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <!-- QR Code Generator for Companion Device Pairing -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #080b10;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      color: #f8fafc;
+    }
+
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+      cursor: grab;
+    }
+
+    #canvas-container:active {
+      cursor: grabbing;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* AR Waveguide Lens Optical Layer */
+    #ar-lens-frame {
+      position: fixed;
+      inset: 0;
+      z-index: 10;
+      pointer-events: none;
+      opacity: 1;
+      transition: opacity 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    #ar-lens-frame.lens-off {
+      opacity: 0;
+    }
+
+    .waveguide-vignette {
+      position: absolute;
+      inset: 0;
+      background:
+        radial-gradient(ellipse at 50% 50%, rgba(16, 185, 129, 0) 62%, rgba(14, 165, 233, 0.06) 86%, rgba(6, 182, 212, 0.18) 100%),
+        linear-gradient(180deg, rgba(6, 182, 212, 0.07) 0%, rgba(0, 0, 0, 0) 12%, rgba(0, 0, 0, 0) 90%, rgba(16, 185, 129, 0.06) 100%);
+      box-shadow: inset 0 0 54px rgba(34, 211, 238, 0.12), inset 0 0 10px rgba(56, 189, 248, 0.2);
+    }
+
+    .waveguide-scanlines {
+      position: absolute;
+      inset: 0;
+      background-image: repeating-linear-gradient(
+        0deg,
+        rgba(255, 255, 255, 0.01) 0px,
+        rgba(255, 255, 255, 0.01) 1px,
+        transparent 1px,
+        transparent 3px
+      );
+      opacity: 0.45;
+    }
+
+    /* Glass Panels */
+    .ar-glass {
+      background: rgba(9, 14, 24, 0.78);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(56, 189, 248, 0.26);
+      box-shadow: 0 8px 30px rgba(0, 0, 0, 0.45), inset 0 0 16px rgba(56, 189, 248, 0.07);
+    }
+
+    .ar-glass-emerald {
+      background: rgba(8, 22, 20, 0.82);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(52, 211, 153, 0.36);
+      box-shadow: 0 8px 30px rgba(0, 0, 0, 0.48), inset 0 0 16px rgba(16, 185, 129, 0.1);
+    }
+
+    .ar-glass-amber {
+      background: rgba(26, 18, 8, 0.85);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(251, 191, 36, 0.42);
+      box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5), inset 0 0 16px rgba(245, 158, 11, 0.12);
+    }
+
+    .ar-glass-danger {
+      background: rgba(30, 10, 16, 0.88);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(251, 113, 133, 0.52);
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.6), inset 0 0 18px rgba(244, 63, 94, 0.16);
+    }
+
+    /* Gaze Reticle */
+    #gaze-reticle {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      width: 24px;
+      height: 24px;
+      z-index: 15;
+      pointer-events: none;
+      transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.3s ease;
+    }
+
+    #gaze-reticle .outer-ring {
+      width: 100%;
+      height: 100%;
+      border-radius: 9999px;
+      border: 1.5px solid rgba(125, 211, 252, 0.6);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.2s ease;
+    }
+
+    #gaze-reticle .center-dot {
+      width: 3.5px;
+      height: 3.5px;
+      border-radius: 9999px;
+      background-color: #38bdf8;
+      box-shadow: 0 0 8px #38bdf8;
+    }
+
+    #gaze-reticle.active-target {
+      transform: translate(-50%, -50%) scale(1.4);
+    }
+    #gaze-reticle.active-target .outer-ring {
+      border-color: #34d399;
+      background: rgba(16, 185, 129, 0.12);
+      box-shadow: 0 0 14px rgba(52, 211, 153, 0.5);
+    }
+    #gaze-reticle.active-target .center-dot {
+      background-color: #34d399;
+    }
+    #gaze-reticle.warn-target .outer-ring {
+      border-color: #fb7185;
+      background: rgba(244, 63, 94, 0.16);
+      box-shadow: 0 0 16px rgba(251, 113, 133, 0.65);
+    }
+    #gaze-reticle.warn-target .center-dot {
+      background-color: #fb7185;
+    }
+
+    /* Floating AR micro-pins anchored to 3D objects */
+    .ar-pin {
+      position: fixed;
+      z-index: 12;
+      transform: translate(-50%, -50%);
+      pointer-events: auto;
+      cursor: pointer;
+      transition: opacity 0.2s ease, transform 0.18s ease;
+      will-change: left, top, opacity;
+    }
+    .ar-pin:hover {
+      transform: translate(-50%, -56%) scale(1.06);
+      z-index: 16;
+    }
+    .ar-pin.pin-hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    /* 3D Floor Bar Floating Labels */
+    .bar-label {
+      position: fixed;
+      z-index: 13;
+      transform: translate(-50%, -100%);
+      pointer-events: none;
+      text-align: center;
+      white-space: nowrap;
+      transition: opacity 0.2s ease;
+    }
+
+    /* Spatial Callout Card */
+    .spatial-tag {
+      position: fixed;
+      z-index: 18;
+      transform: translate(-50%, -100%);
+      pointer-events: auto;
+      transition: opacity 0.18s ease, transform 0.18s ease-out;
+      will-change: left, top, opacity;
+    }
+    .spatial-tag.hidden-tag {
+      opacity: 0;
+      pointer-events: none;
+      transform: translate(-50%, -92%) scale(0.95);
+    }
+
+    /* Leader line SVG */
+    #ar-leader-svg {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 11;
+      pointer-events: none;
+    }
+
+    /* Receipt Fly-to-Wallet Animation */
+    @keyframes flyToWallet {
+      0% { opacity: 1; transform: translate(-50%, -50%) scale(1) rotate(0deg); }
+      55% { opacity: 0.95; transform: translate(calc(-50% + 18vw), calc(-50% - 22vh)) scale(0.65) rotate(-10deg); }
+      100% { opacity: 0; transform: translate(calc(-50% + 36vw), calc(-50% - 42vh)) scale(0.15) rotate(-22deg); }
+    }
+    .flying-receipt {
+      position: fixed;
+      top: 52%;
+      left: 50%;
+      z-index: 60;
+      pointer-events: none;
+      animation: flyToWallet 0.9s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    /* Range Slider */
+    input[type="range"].ar-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      background: rgba(56, 189, 248, 0.24);
+      height: 6px;
+      border-radius: 999px;
+      outline: none;
+    }
+    input[type="range"].ar-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 15px;
+      height: 15px;
+      border-radius: 50%;
+      background: #38bdf8;
+      border: 2px solid #f0f9ff;
+      box-shadow: 0 0 10px rgba(56, 189, 248, 0.85);
+      cursor: pointer;
+    }
+
+    .mono { font-family: 'JetBrains Mono', monospace; }
+
+    @keyframes pulseGlow {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.45); }
+      50% { box-shadow: 0 0 0 7px rgba(56, 189, 248, 0); }
+    }
+    .pulse-indicator { animation: pulseGlow 2.2s infinite; }
+
+    @keyframes shakeWarn {
+      0%, 100% { transform: translateX(0); }
+      20% { transform: translateX(-5px); }
+      40% { transform: translateX(5px); }
+      60% { transform: translateX(-3px); }
+      80% { transform: translateX(3px); }
+    }
+    .shake-warn { animation: shakeWarn 0.35s ease; }
+
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body>
+  <!-- WebGL Canvas -->
+  <div id="canvas-container"></div>
+
+  <!-- AR Optical Waveguide Overlay -->
+  <div id="ar-lens-frame">
+    <div class="waveguide-vignette"></div>
+    <div class="waveguide-scanlines"></div>
+
+    <!-- SVG Leader Line from 3D hotspot anchor to spatial card -->
+    <svg id="ar-leader-svg">
+      <line id="ar-leader-line" x1="0" y1="0" x2="0" y2="0" stroke="#34d399" stroke-width="1.5" stroke-dasharray="4 4" opacity="0" />
+      <circle id="ar-leader-dot" cx="0" cy="0" r="4" fill="#34d399" opacity="0" />
+    </svg>
+
+    <!-- Persistent Floating AR Micro-Pins Container -->
+    <div id="ar-pins-layer"></div>
+
+    <!-- 3D Floor Hologram Floating Labels Container -->
+    <div id="holo-labels-layer"></div>
+
+    <!-- Compact Top Peripheral HUD -->
+    <header class="fixed top-2.5 left-1/2 -translate-x-1/2 w-[97%] max-w-[1380px] z-20 pointer-events-auto">
+      <div class="ar-glass rounded-2xl px-3 py-2 flex items-center justify-between gap-2.5">
+        <!-- Brand & Environment Switcher -->
+        <div class="flex items-center gap-2 shrink-0">
+          <div class="w-2 h-2 rounded-full bg-cyan-400 pulse-indicator"></div>
+          <div class="hidden sm:block leading-tight">
+            <div class="text-[9px] uppercase tracking-[0.18em] text-cyan-300/85 font-semibold" id="hud-location-title">UB CITY ATRIUM, BLR</div>
+            <div class="text-[11px] text-emerald-400 font-medium" id="hud-geofence-label">Geo-Fence: Weekend Mall Cap</div>
+          </div>
+          <!-- Mode Switcher Pill -->
+          <div class="flex items-center bg-slate-900/90 border border-slate-700/80 rounded-xl p-0.5 ml-1">
+            <button data-env="mall" class="env-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-cyan-500/25 text-cyan-200 transition cursor-pointer whitespace-nowrap">
+              🏬 Mall
+            </button>
+            <button data-env="street" class="env-btn px-2.5 py-1 rounded-lg text-[11px] font-medium text-slate-400 hover:text-white transition cursor-pointer whitespace-nowrap">
+              🌃 Street
+            </button>
+          </div>
+        </div>
+
+        <!-- Allowance Gauge -->
+        <div class="flex-1 min-w-[140px] max-w-sm">
+          <div class="flex justify-between items-baseline text-[11px] mb-1 gap-2">
+            <span class="text-slate-300 font-medium truncate" id="hud-allowance-label">Weekend Mall Allowance</span>
+            <span class="mono font-semibold text-cyan-300 whitespace-nowrap" id="hud-budget-text">₹12,500 / ₹20,000 left</span>
+          </div>
+          <div class="w-full h-1.5 rounded-full bg-slate-800/90 overflow-hidden border border-slate-700/70">
+            <div id="hud-budget-bar" class="h-full rounded-full bg-gradient-to-r from-emerald-400 via-cyan-400 to-sky-400 transition-all duration-500" style="width: 62.5%;"></div>
+          </div>
+        </div>
+
+        <!-- Right Quick Telemetry Pills -->
+        <div class="flex items-center gap-1.5 shrink-0">
+          <!-- Bank Sync Trigger -->
+          <button id="open-bank-btn" class="flex items-center gap-1.5 bg-slate-900/85 hover:bg-slate-800 border border-sky-500/35 rounded-xl px-2.5 py-1.5 transition cursor-pointer" title="Bank Auto-Sync (3h/5h interval)">
+            <span id="bank-status-dot" class="w-1.5 h-1.5 rounded-full bg-sky-400"></span>
+            <div class="text-left leading-none hidden md:block">
+              <div class="text-[9px] uppercase tracking-wider text-slate-400">Bank Sync</div>
+              <div class="mono text-[11px] font-semibold text-sky-300" id="hud-bank-countdown">02:18:00</div>
+            </div>
+            <span class="md:hidden text-[11px]">🏦</span>
+          </button>
+
+          <!-- Wallet Spend & Ledger Toggle -->
+          <button id="toggle-ledger-btn" class="flex items-center gap-2 bg-slate-900/85 hover:bg-slate-800 border border-cyan-500/35 rounded-xl px-2.5 py-1.5 transition cursor-pointer" title="Toggle Live Ledger">
+            <div class="text-right leading-none">
+              <div class="text-[9px] uppercase tracking-wider text-slate-400">Spend</div>
+              <div class="mono text-xs font-semibold text-emerald-300" id="hud-spent-today">₹7,500</div>
+            </div>
+            <span class="mono text-[11px] font-semibold text-white bg-slate-800 px-1.5 py-0.5 rounded-md" id="hud-tx-count">4</span>
+          </button>
+
+          <!-- 24h Hold Wishlist Drawer Trigger -->
+          <button id="open-wishlist-btn" class="flex items-center gap-1 bg-slate-900/85 hover:bg-slate-800 border border-amber-400/35 rounded-xl px-2 py-1.5 text-amber-300 transition cursor-pointer" title="Open 24h Cool-off Wishlist">
+            <span class="text-xs">⏳</span>
+            <span class="mono text-xs font-semibold" id="hud-wishlist-count">0</span>
+          </button>
+
+          <!-- Mobile Companion Site Link -->
+          <button id="open-mobile-modal-btn" class="flex items-center gap-1.5 bg-indigo-500/25 hover:bg-indigo-500/35 border border-indigo-400/50 rounded-xl px-2.5 py-1.5 text-white text-[11px] font-semibold transition cursor-pointer whitespace-nowrap" title="Open Real-Time Companion Site on Phone/Device">
+            <span id="live-sync-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+            <span>Live</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Center Gaze Reticle -->
+    <div id="gaze-reticle">
+      <div class="outer-ring">
+        <div class="center-dot"></div>
+      </div>
+    </div>
+
+    <!-- Dynamic 3D Projected Spatial Callout Card -->
+    <div id="spatial-callout" class="spatial-tag hidden-tag">
+      <div id="callout-card-inner" class="ar-glass rounded-2xl p-3 w-72 sm:w-80 text-left relative">
+        <div class="flex items-start justify-between gap-2 mb-1.5">
+          <div>
+            <span id="callout-badge" class="inline-block text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-400/30 mb-1">STYLE</span>
+            <h3 id="callout-title" class="text-sm font-bold text-white leading-tight">Item</h3>
+          </div>
+          <div class="text-right shrink-0">
+            <div id="callout-price" class="mono text-base font-bold text-emerald-300">₹0</div>
+            <div id="callout-impact" class="text-[10px] text-slate-400">0% of cap</div>
+          </div>
+        </div>
+
+        <div id="callout-insight-box" class="bg-slate-950/75 rounded-xl p-2 border border-slate-700/60 mb-2">
+          <div class="flex items-center justify-between text-[11px] text-slate-300 mb-0.5">
+            <span id="callout-friction-label">Work-Time Friction</span>
+            <span id="callout-friction-value" class="mono font-semibold text-amber-300">0 hrs</span>
+          </div>
+          <p id="callout-desc" class="text-[11px] text-slate-300 leading-snug"></p>
+        </div>
+
+        <div class="flex items-center gap-1.5">
+          <button id="callout-action-btn" class="flex-1 py-1.5 px-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-emerald-500 hover:from-cyan-400 hover:to-emerald-400 text-slate-950 font-bold text-xs transition cursor-pointer">
+            <span id="callout-action-text">Log Purchase</span>
+          </button>
+          <button id="callout-wishlist-btn" class="py-1.5 px-2.5 rounded-xl bg-slate-900/90 hover:bg-slate-800 text-amber-300 border border-amber-400/35 font-semibold text-xs transition cursor-pointer" title="Save to 24h Cool-off List">
+            24h Hold
+          </button>
+          <button id="callout-close-btn" class="py-1.5 px-2 rounded-xl bg-slate-900/80 hover:bg-slate-800 text-slate-400 hover:text-white text-xs cursor-pointer" title="Dismiss">
+            ✕
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Collapsible Live Ledger Panel (Left) -->
+    <aside id="activity-log-box" class="fixed left-3 top-[68px] z-20 w-64 hidden pointer-events-auto">
+      <div class="ar-glass rounded-2xl p-3">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-[10px] font-bold uppercase tracking-wider text-cyan-300">Live Expense Ledger</span>
+          <button id="close-ledger-btn" class="text-[10px] text-slate-400 hover:text-white px-1.5 py-0.5 rounded bg-slate-800/80 cursor-pointer">Hide</button>
+        </div>
+        <div class="text-[10px] text-slate-400 mb-2 flex items-center justify-between">
+          <span id="ledger-pending-summary">0 pending bank sync</span>
+          <span class="mono text-sky-300" id="ledger-crowd-label">16 Active</span>
+        </div>
+        <ul id="ledger-list" class="space-y-1.5 max-h-60 overflow-y-auto pr-0.5 text-xs"></ul>
+      </div>
+    </aside>
+
+    <!-- Spatial Floor Hologram Control Panel (Right) -->
+    <aside id="hologram-hud-panel" class="fixed right-3 top-[68px] z-20 w-72 ar-glass-emerald rounded-2xl p-3.5 hidden pointer-events-auto">
+      <div class="flex items-center justify-between mb-1.5">
+        <div class="flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
+          <h4 class="text-[11px] font-bold uppercase tracking-wider text-emerald-300">Floating Sky Budget Map</h4>
+        </div>
+        <button id="close-hologram-btn" class="text-slate-400 hover:text-white text-[10px] px-2 py-0.5 rounded-lg bg-slate-800/75 cursor-pointer">Hide</button>
+      </div>
+      <p class="text-[11px] text-slate-300 mb-2.5">
+        3D category towers &amp; live savings ring floating overhead in the sky. Scrub the 30-day cycle (weekend-weighted curve).
+      </p>
+
+      <div class="bg-slate-950/70 rounded-xl p-2.5 border border-emerald-500/25 mb-2.5">
+        <div class="flex justify-between items-center text-xs mb-1.5">
+          <span class="text-slate-300 font-medium">30-Day Cycle</span>
+          <span class="mono font-bold text-emerald-300" id="scrubber-day-label">Day 14 / 30</span>
+        </div>
+        <input type="range" id="day-scrubber" min="1" max="30" value="14" class="w-full ar-slider" />
+        <div class="flex justify-between text-[10px] text-slate-400 mt-1 mono">
+          <span>Dec 01</span>
+          <span>Dec 15</span>
+          <span>Dec 30</span>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-1.5 text-[11px] mb-2">
+        <div class="flex items-center justify-between bg-slate-900/70 px-2 py-1 rounded-lg">
+          <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-emerald-400"></span>Apparel</span>
+          <span class="mono text-slate-200" id="holo-apparel-val">₹0</span>
+        </div>
+        <div class="flex items-center justify-between bg-slate-900/70 px-2 py-1 rounded-lg">
+          <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-rose-400"></span>Tech</span>
+          <span class="mono text-slate-200" id="holo-tech-val">₹0</span>
+        </div>
+        <div class="flex items-center justify-between bg-slate-900/70 px-2 py-1 rounded-lg">
+          <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-cyan-400"></span>Dining</span>
+          <span class="mono text-slate-200" id="holo-dining-val">₹0</span>
+        </div>
+        <div class="flex items-center justify-between bg-slate-900/70 px-2 py-1 rounded-lg">
+          <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-amber-400"></span>Groceries</span>
+          <span class="mono text-slate-200" id="holo-groceries-val">₹0</span>
+        </div>
+        <div class="col-span-2 flex items-center justify-between bg-slate-900/70 px-2 py-1 rounded-lg">
+          <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-violet-400"></span>Transport</span>
+          <span class="mono text-slate-200" id="holo-transport-val">₹0</span>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-between text-xs pt-2 border-t border-slate-700/60">
+        <span class="text-slate-300">Monthly Savings Goal</span>
+        <span class="mono font-bold text-cyan-300" id="holo-savings-pct">72%</span>
+      </div>
+    </aside>
+
+    <!-- Bank Auto-Sync Drawer (Right) -->
+    <aside id="bank-panel" class="fixed right-3 top-[68px] z-25 w-80 ar-glass rounded-2xl p-4 hidden pointer-events-auto" style="z-index: 26;">
+      <div class="flex items-center justify-between mb-2">
+        <div class="flex items-center gap-2">
+          <span class="text-sm">🏦</span>
+          <div>
+            <h4 class="text-xs font-bold text-white">Bank Account Sync</h4>
+            <p class="text-[10px] text-amber-300">Simulated Feed • Ready for AA / OAuth API</p>
+          </div>
+        </div>
+        <button id="close-bank-btn" class="text-slate-400 hover:text-white text-xs px-2 py-0.5 rounded-lg bg-slate-800 cursor-pointer">✕</button>
+      </div>
+
+      <div class="bg-slate-950/75 border border-slate-700/70 rounded-xl p-3 mb-3">
+        <div class="flex justify-between items-center text-[11px] text-slate-400 mb-1">
+          <span id="bank-account-name">HDFC Bank •••• 4821</span>
+          <span class="text-emerald-400 font-semibold">● Connected</span>
+        </div>
+        <div class="mono text-xl font-bold text-white" id="bank-synced-balance">₹48,250</div>
+        <div class="flex justify-between items-center text-[10px] mt-1.5 text-slate-400">
+          <span>Pending AR spends: <strong class="mono text-amber-300" id="bank-pending-amt">₹0</strong></span>
+          <span>Last sync: <strong class="text-slate-200" id="bank-last-sync">42m ago</strong></span>
+        </div>
+      </div>
+
+      <div class="mb-3">
+        <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-1.5">Auto-Refresh Interval</div>
+        <div class="grid grid-cols-4 gap-1.5">
+          <button data-interval="1" class="interval-btn py-1.5 rounded-lg text-[11px] font-medium bg-slate-900 text-slate-300 border border-slate-700 cursor-pointer">1 hr</button>
+          <button data-interval="3" class="interval-btn py-1.5 rounded-lg text-[11px] font-semibold bg-sky-500/25 text-sky-200 border border-sky-400/50 cursor-pointer">3 hrs</button>
+          <button data-interval="5" class="interval-btn py-1.5 rounded-lg text-[11px] font-medium bg-slate-900 text-slate-300 border border-slate-700 cursor-pointer">5 hrs</button>
+          <button data-interval="0" class="interval-btn py-1.5 rounded-lg text-[11px] font-medium bg-slate-900 text-slate-300 border border-slate-700 cursor-pointer">Manual</button>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-between text-[11px] bg-slate-900/70 rounded-xl px-3 py-2 mb-3 border border-slate-800">
+        <span class="text-slate-300">Next scheduled refresh</span>
+        <span class="mono font-bold text-sky-300" id="bank-panel-countdown">02:18:00</span>
+      </div>
+
+      <button id="sync-bank-now-btn" class="w-full py-2 rounded-xl bg-gradient-to-r from-sky-500 to-cyan-400 hover:from-sky-400 hover:to-cyan-300 text-slate-950 font-bold text-xs transition cursor-pointer">
+        ↻ Sync Bank Details Now
+      </button>
+      <p class="text-[10px] text-slate-400 mt-2 leading-snug">
+        Between scheduled refreshes, AR purchases queue as <span class="text-amber-300">pending</span> and reconcile automatically every interval (just like batched bank statements).
+      </p>
+    </aside>
+
+    <!-- 24h Hold Wishlist Drawer (Right) -->
+    <aside id="wishlist-panel" class="fixed right-3 top-[68px] w-80 ar-glass-amber rounded-2xl p-4 hidden pointer-events-auto" style="z-index: 27;">
+      <div class="flex items-center justify-between mb-2">
+        <div class="flex items-center gap-2">
+          <span class="text-sm">⏳</span>
+          <div>
+            <h4 class="text-xs font-bold text-amber-200">24h Impulse Cool-Off List</h4>
+            <p class="text-[10px] text-slate-300">Pause before buying over-cap items</p>
+          </div>
+        </div>
+        <button id="close-wishlist-btn" class="text-slate-400 hover:text-white text-xs px-2 py-0.5 rounded-lg bg-slate-800 cursor-pointer">✕</button>
+      </div>
+      <div id="wishlist-items" class="space-y-2 max-h-72 overflow-y-auto pr-0.5"></div>
+    </aside>
+  </div>
+
+  <!-- Toast Banner -->
+  <div id="toast-banner" class="fixed top-[68px] left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 transition-all duration-300 transform -translate-y-2">
+    <div id="toast-inner" class="ar-glass-emerald px-4 py-2 rounded-full flex items-center gap-2 text-xs font-medium text-white shadow-xl">
+      <span id="toast-dot" class="w-2 h-2 rounded-full bg-emerald-400"></span>
+      <span id="toast-message">Expense logged</span>
+    </div>
+  </div>
+
+  <!-- MANDATORY TWO-STEP DOUBLE-CONFIRMATION GUARD MODAL (Over-Budget / Over-Cap) -->
+  <div id="double-confirm-modal" class="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md hidden items-center justify-center p-4">
+    <div id="double-confirm-card" class="ar-glass-danger rounded-2xl p-5 w-full max-w-md">
+      <!-- Step Indicator -->
+      <div class="flex items-center justify-between mb-3">
+        <div class="flex items-center gap-2">
+          <span id="dc-step-pill" class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-rose-500/25 text-rose-200 border border-rose-400/50">
+            Step 1 of 2 • Budget Warning
+          </span>
+        </div>
+        <button id="dc-cancel-x" class="text-slate-400 hover:text-white text-xs px-2 py-0.5 rounded-lg bg-slate-800 cursor-pointer">✕</button>
+      </div>
+
+      <!-- STEP 1 VIEW -->
+      <div id="dc-step-1">
+        <h3 class="text-base font-bold text-white mb-1" id="dc-item-title">Allowance Will Be Crossed</h3>
+        <p class="text-xs text-rose-200/90 mb-3" id="dc-reason-summary">This purchase pushes you past your configured spending limit.</p>
+
+        <div class="bg-slate-950/75 rounded-xl p-3 border border-rose-500/30 space-y-1.5 text-xs mb-3">
+          <div class="flex justify-between">
+            <span class="text-slate-400">Purchase Amount</span>
+            <span class="mono font-bold text-white" id="dc-amount">₹14,990</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-slate-400">Current Allowance Remaining</span>
+            <span class="mono text-slate-200" id="dc-allowance-rem">₹12,500</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-slate-400">Category Cap Remaining</span>
+            <span class="mono text-amber-300" id="dc-cat-rem">₹3,200</span>
+          </div>
+          <div class="flex justify-between pt-1.5 border-t border-slate-800">
+            <span class="text-rose-300 font-semibold">Over-Cap Overage</span>
+            <span class="mono font-bold text-rose-400" id="dc-overage">+₹4,990</span>
+          </div>
+          <div class="flex justify-between text-[11px] text-slate-400">
+            <span>Work-time friction / 3-mo EMI</span>
+            <span class="mono" id="dc-friction">20.2 hrs • ₹4,997/mo</span>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <button id="dc-hold-btn" class="py-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-400/45 font-bold text-xs cursor-pointer">
+            ⏳ Save to 24h Hold
+          </button>
+          <button id="dc-to-step2-btn" class="py-2.5 rounded-xl bg-rose-500/25 hover:bg-rose-500/40 text-rose-100 border border-rose-400/50 font-bold text-xs cursor-pointer">
+            Continue (Ask Again) →
+          </button>
+        </div>
+        <button id="dc-abort-1" class="w-full mt-2 py-1.5 text-[11px] text-slate-400 hover:text-white cursor-pointer">
+          Cancel Purchase
+        </button>
+      </div>
+
+      <!-- STEP 2 VIEW (Second Explicit Confirmation) -->
+      <div id="dc-step-2" class="hidden">
+        <h3 class="text-base font-bold text-rose-200 mb-1">Final Confirmation Required</h3>
+        <p class="text-xs text-slate-300 mb-3">
+          Second check: are you sure you want to log <strong class="mono text-white" id="dc-step2-amt">₹14,990</strong> for <strong class="text-white" id="dc-step2-name">Item</strong> even though it crosses your spending cap?
+        </p>
+
+        <label class="flex items-start gap-2.5 bg-slate-950/75 rounded-xl p-3 border border-rose-500/35 mb-3 cursor-pointer">
+          <input type="checkbox" id="dc-ack-checkbox" class="mt-0.5 accent-rose-500 w-4 h-4 cursor-pointer" />
+          <span class="text-xs text-slate-200 leading-snug">
+            I understand this crosses my budget/category cap and want to deduct it from my tracked allowance.
+          </span>
+        </label>
+
+        <div class="grid grid-cols-2 gap-2">
+          <button id="dc-back-btn" class="py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs cursor-pointer">
+            ← Go Back
+          </button>
+          <button id="dc-final-confirm-btn" disabled class="py-2.5 rounded-xl bg-rose-600/50 text-rose-200/60 font-bold text-xs transition cursor-not-allowed">
+            Confirm Spend (2s)
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Custom Expense Modal -->
+  <div id="custom-expense-modal" class="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm hidden items-center justify-center p-4">
+    <div class="ar-glass rounded-2xl p-5 w-full max-w-sm">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="text-sm font-bold text-white">Log Manual Purchase</h3>
+        <button id="close-modal-btn" class="text-slate-400 hover:text-white text-sm px-2 py-0.5 rounded-lg bg-slate-800 cursor-pointer">✕</button>
+      </div>
+      <div class="space-y-3 text-xs">
+        <div>
+          <label class="block text-slate-300 mb-1">Store / Item Name</label>
+          <input id="custom-item-name" type="text" placeholder="e.g., Zara Linen Shirt" class="w-full px-3 py-2 rounded-xl bg-slate-900/90 border border-slate-700 text-white focus:outline-none focus:border-cyan-400" />
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-slate-300 mb-1">Amount (₹)</label>
+            <input id="custom-item-amount" type="number" placeholder="2990" min="1" class="w-full px-3 py-2 rounded-xl bg-slate-900/90 border border-slate-700 text-white mono focus:outline-none focus:border-cyan-400" />
+          </div>
+          <div>
+            <label class="block text-slate-300 mb-1">Category</label>
+            <select id="custom-item-category" class="w-full px-3 py-2 rounded-xl bg-slate-900/90 border border-slate-700 text-white focus:outline-none focus:border-cyan-400">
+              <option value="Style & Apparel">Style &amp; Apparel</option>
+              <option value="Electronics">Electronics</option>
+              <option value="Dining & Cafes">Dining &amp; Cafes</option>
+              <option value="Groceries">Groceries</option>
+              <option value="Transport">Transport</option>
+            </select>
+          </div>
+        </div>
+        <button id="submit-custom-expense" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-emerald-500 text-slate-950 font-bold text-xs mt-1 hover:opacity-95 transition cursor-pointer">
+          Add to AR Wallet
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Mobile Companion Site Modal -->
+  <div id="mobile-modal" class="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm hidden items-center justify-center p-4">
+    <div class="ar-glass rounded-2xl p-5 w-full max-w-sm text-center">
+      <div class="flex items-center justify-between mb-2">
+        <h3 class="text-sm font-bold text-white">📱 Live Companion Tracker</h3>
+        <button id="close-mobile-modal-btn" class="text-slate-400 hover:text-white text-xs px-2 py-0.5 rounded-lg bg-slate-800 cursor-pointer">✕</button>
+      </div>
+      <p class="text-xs text-slate-300 mb-3">
+        Open this site on a phone or second device to watch transactions stream live while you run the 3D simulation.
+      </p>
+      <div class="flex justify-center mb-3">
+        <div id="mobile-qr-box" class="bg-white p-2.5 rounded-xl shadow-lg inline-flex items-center justify-center min-w-[148px] min-h-[148px]"></div>
+      </div>
+      <div class="bg-slate-950/80 border border-slate-700 rounded-xl p-2.5 mb-2 text-left">
+        <div class="flex items-center justify-between mb-0.5">
+          <span class="text-[10px] text-slate-400 uppercase tracking-wider">Device URL (Same Wi-Fi)</span>
+          <span id="mobile-live-clients" class="text-[10px] mono text-emerald-400 font-semibold">● Live</span>
+        </div>
+        <div class="mono text-xs text-cyan-300 break-all" id="mobile-url-text">http://127.0.0.1:8000/mobile.html</div>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <button id="copy-mobile-url-btn" class="py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs cursor-pointer">
+          Copy Link
+        </button>
+        <a id="open-mobile-link" href="./mobile.html" target="_blank" class="py-2 rounded-xl bg-gradient-to-r from-indigo-500 to-cyan-500 text-white font-bold text-xs flex items-center justify-center">
+          Open Live Feed ↗
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <!-- Compact Single-Row Bottom Control Dock -->
+  <footer class="fixed bottom-2.5 left-1/2 -translate-x-1/2 w-[97%] max-w-[1380px] z-30 pointer-events-auto">
+    <div class="ar-glass rounded-2xl px-2 py-1.5 flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
+      <div id="cam-presets-bar" class="flex items-center gap-1 shrink-0"></div>
+      <div class="flex items-center gap-1 shrink-0">
+        <button id="toggle-lens-btn" class="px-2.5 py-1.5 rounded-xl text-[11px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-400/40 hover:bg-emerald-500/30 transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap">
+          <span id="lens-status-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+          <span id="lens-btn-label">AR ON</span>
+        </button>
+        <button id="open-custom-btn" class="px-2.5 py-1.5 rounded-xl text-[11px] font-medium bg-slate-900/85 text-slate-200 hover:text-white border border-slate-700 transition cursor-pointer whitespace-nowrap">
+          + Expense
+        </button>
+        <button id="reset-sim-btn" class="px-2 py-1.5 rounded-xl text-[11px] font-medium bg-slate-900/85 text-rose-300 hover:bg-rose-950/50 border border-slate-700 transition cursor-pointer whitespace-nowrap" title="Reset Demo">
+          Reset
+        </button>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Shared Store, PBR Textures & Bank Sync Engine -->
+  <script src="./aura-store.js"></script>
+  <script src="./aura-textures.js"></script>
+
+  <script>
+    /**
+     * AURA AR v2 — Dual Environment (Luxury Mall + Night Street Market)
+     * Features: Periodic Bank Sync (3h/5h), Double-Confirm Over-Budget Guard,
+     * Working 24h Hold Wishlist, Persistent AR Pins, Leader Lines & Fixed Floor Map.
+     */
+    let state = AuraStore.loadState();
+
+    // Local UI runtime state
+    const uiState = {
+      lensEnabled: true,
+      hologramActive: false,
+      ledgerOpen: false,
+      bankOpen: false,
+      wishlistOpen: false,
+      activePreset: 'overview',
+      hoveredItemKey: null,
+      lockedItemKey: null,
+      pendingPurchase: null,
+      dcCooldownTimer: null,
+      dcCooldownRemaining: 0
+    };
+
+    // Environment Catalogs & Camera Presets
+    const ENV_CONFIG = {
+      mall: {
+        fogColor: 0x182233,
+        fogDensity: 0.019,
+        bgColor: 0x141d2c,
+        crowdLabel: '14 Shoppers',
+        holoPos: new THREE.Vector3(0, 2.45, 1.4),
+        presets: [
+          { id: 'overview', label: '1. Atrium Walk', pos: [0.0, 1.72, 8.4], target: [0.0, 1.55, -1.5] },
+          { id: 'spot1', label: '2. Sneaker Boutique', pos: [-3.2, 1.55, 1.9], target: [-7.6, 1.75, -0.5] },
+          { id: 'spot2', label: '3. Tech Flagship', pos: [3.2, 1.55, 1.9], target: [7.6, 1.75, -0.5] },
+          { id: 'spot3', label: '4. Espresso Kiosk', pos: [-1.15, 1.58, 3.85], target: [-1.95, 1.15, 1.35] },
+          { id: 'floormap', label: '5. Sky Map', pos: [0.0, 1.72, 7.2], target: [0.0, 2.75, 1.4] },
+          { id: 'freelook', label: '6. Free Look', pos: [2.2, 1.72, 7.8], target: [-0.5, 1.35, 0.2] }
+        ],
+        hotspots: {
+          mall_sneakers: {
+            key: 'mall_sneakers', pinLabel: 'Sneaker • ₹8,499', title: 'AETHER Carbon Runner V2',
+            badge: 'STYLE & APPAREL • AETHER STUDIO', price: 8499, category: 'Style & Apparel',
+            actionText: 'Log Purchase (₹8,499)', type: 'item', offsetY: 0.62
+          },
+          mall_headphones: {
+            key: 'mall_headphones', pinLabel: 'ANC Studio • ₹14,990', title: 'SONIC ANC Pro Studio',
+            badge: 'ELECTRONICS • SONIC LAB', price: 14990, category: 'Electronics',
+            actionText: 'Log Purchase (₹14,990)', type: 'item', offsetY: 0.62
+          },
+          mall_gelato: {
+            key: 'mall_gelato', pinLabel: 'Gelato • ₹480', title: 'Pistachio Gelato & Espresso',
+            badge: 'DINING & CAFES • ROMA BAR', price: 480, category: 'Dining & Cafes',
+            actionText: '1-Tap UPI Log (₹480)', type: 'item', offsetY: 0.42
+          },
+          mall_receipt: {
+            key: 'mall_receipt', pinLabel: 'UPI Bill • ₹480', title: 'ROMA BAR UPI Terminal & Bill',
+            badge: 'AUTO-RECEIPT EXTRACTION', price: 480, category: 'Dining & Cafes',
+            actionText: 'Extract & Fold to Wallet', type: 'receipt', offsetY: 0.44
+          },
+          mall_perfume: {
+            key: 'mall_perfume', pinLabel: 'Perfume • ₹4,250', title: 'LUMIÈRE Oud Extrait 100ml',
+            badge: 'FRAGRANCE • MAISON LUMIÈRE', price: 4250, category: 'Style & Apparel',
+            actionText: 'Log Purchase (₹4,250)', type: 'item', offsetY: 0.58
+          },
+          mall_watch: {
+            key: 'mall_watch', pinLabel: 'Watch • ₹28,500', title: 'CHRONO Heritage Automatic',
+            badge: 'LUXURY • CHRONO GENÈVE', price: 28500, category: 'Style & Apparel',
+            actionText: 'Log Purchase (₹28,500)', type: 'item', offsetY: 0.58
+          },
+          mall_directory: {
+            key: 'mall_directory', pinLabel: '3D Sky Budget Map', title: 'Atrium Floating Finance Map',
+            badge: 'SKY HOLOGRAM ANCHOR', price: 0, category: 'Analytics',
+            actionText: 'Toggle Sky Hologram', type: 'projector', offsetY: 1.1
+          }
+        }
+      },
+      street: {
+        fogColor: 0x161b2f,
+        fogDensity: 0.02,
+        bgColor: 0x0f1428,
+        crowdLabel: '12 Strollers',
+        holoPos: new THREE.Vector3(0, 2.55, 1.2),
+        presets: [
+          { id: 'overview', label: '1. Street Walk', pos: [0.0, 1.75, 9.2], target: [0.0, 1.55, -2.5] },
+          { id: 'spot1', label: '2. Streetwear Stall', pos: [-2.1, 1.6, 2.2], target: [-6.4, 1.65, -0.5] },
+          { id: 'spot2', label: '3. Gadget Stall', pos: [2.1, 1.6, 2.2], target: [6.4, 1.65, -0.5] },
+          { id: 'spot3', label: '4. Chai & Momos', pos: [-1.4, 1.55, 4.9], target: [-2.4, 1.15, 2.2] },
+          { id: 'floormap', label: '5. Sky Map', pos: [0.0, 1.75, 7.4], target: [0.0, 2.85, 1.2] },
+          { id: 'freelook', label: '6. Free Look', pos: [1.9, 1.75, 8.2], target: [-0.8, 1.4, 0.0] }
+        ],
+        hotspots: {
+          street_jacket: {
+            key: 'street_jacket', pinLabel: 'Hoodie • ₹3,499', title: 'KALA Graphic Zip Hoodie',
+            badge: 'STREETWEAR • KALA DROP', price: 3499, category: 'Style & Apparel',
+            actionText: 'Log Purchase (₹3,499)', type: 'item', offsetY: 0.65
+          },
+          street_watch: {
+            key: 'street_watch', pinLabel: 'Watch • ₹11,990', title: 'PULSE AMOLED Smartwatch',
+            badge: 'ELECTRONICS • BYTEBAZAAR', price: 11990, category: 'Electronics',
+            actionText: 'Log Purchase (₹11,990)', type: 'item', offsetY: 0.58
+          },
+          street_chai: {
+            key: 'street_chai', pinLabel: 'Chai • ₹220', title: 'Masala Chai & Steam Momos',
+            badge: 'DINING • CORNER CART', price: 220, category: 'Dining & Cafes',
+            actionText: '1-Tap UPI Log (₹220)', type: 'item', offsetY: 0.72
+          },
+          street_receipt: {
+            key: 'street_receipt', pinLabel: 'QR Bill', title: 'Street Cart UPI QR Stand',
+            badge: 'AUTO-RECEIPT EXTRACTION', price: 220, category: 'Dining & Cafes',
+            actionText: 'Extract & Fold to Wallet', type: 'receipt', offsetY: 0.28
+          },
+          street_directory: {
+            key: 'street_directory', pinLabel: '3D Plaza Map', title: 'Bazaar Spatial Finance Map',
+            badge: 'PLAZA HOLOGRAM ANCHOR', price: 0, category: 'Analytics',
+            actionText: 'Toggle Plaza Projection', type: 'projector', offsetY: 1.05
+          }
+        }
+      }
+    };
+
+    // ==========================================
+    // THREE.JS SCENE SETUP
+    // ==========================================
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(ENV_CONFIG.mall.bgColor);
+    scene.fog = new THREE.FogExp2(ENV_CONFIG.mall.fogColor, ENV_CONFIG.mall.fogDensity);
+
+    const camera = new THREE.PerspectiveCamera(54, window.innerWidth / window.innerHeight, 0.1, 100);
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 0.92;
+    if (THREE.sRGBEncoding) renderer.outputEncoding = THREE.sRGBEncoding;
+    container.appendChild(renderer.domElement);
+
+    // Pre-generate PMREM reflection environment maps for Mall & Street
+    const envMaps = {
+      mall: AuraTextures.buildEnvMap(renderer, 'mall'),
+      street: AuraTextures.buildEnvMap(renderer, 'street')
+    };
+    scene.environment = envMaps.mall;
+
+    // Shared glow, shadow & foliage textures
+    const warmGlowTex = AuraTextures.createGlowTexture('rgba(255,235,180,0.95)', 'rgba(255,190,90,0.28)');
+    const coolGlowTex = AuraTextures.createGlowTexture('rgba(210,240,255,0.85)', 'rgba(56,189,248,0.22)');
+    const pinkGlowTex = AuraTextures.createGlowTexture('rgba(255,180,210,0.85)', 'rgba(244,63,94,0.24)');
+    const contactShadowTex = AuraTextures.createContactShadowTexture();
+    const foliageTex = AuraTextures.createFoliageTexture();
+    const steamTex = AuraTextures.createGlowTexture('rgba(240,244,250,0.52)', 'rgba(220,228,240,0.18)');
+
+    // Environment Root Groups
+    const mallGroup = new THREE.Group();
+    const streetGroup = new THREE.Group();
+    scene.add(mallGroup);
+    scene.add(streetGroup);
+
+    // Animated atmosphere particle lists
+    const mallDustPoints = [];
+    const streetSteamParticles = [];
+
+    // High-res PBR texture sets (diffuse + roughness + bump!)
+    const terrazzoPBR = AuraTextures.createTerrazzoPBR();
+    const wetCobblePBR = AuraTextures.createWetCobblePBR();
+    const flutedWallPBR = AuraTextures.createFlutedStonePBR('#252f3f', 5, 2);
+    const walnutPBR = AuraTextures.createWoodPBR('#4c301d', 2, 1);
+    const oakBenchPBR = AuraTextures.createWoodPBR('#734d2c', 2, 1);
+    const twilightSkyTex = AuraTextures.createTwilightSkyTexture();
+
+    function createSignTexture(title, subtitle, bgHex, accentHex) {
+      return AuraTextures.createSignTexture(title, subtitle, bgHex, accentHex, true);
+    }
+
+    function addGlowSprite(parent, tex, x, y, z, scaleX, scaleY, opacity = 0.72) {
+      const mat = new THREE.SpriteMaterial({
+        map: tex, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending
+      });
+      const sp = new THREE.Sprite(mat);
+      sp.position.set(x, y, z);
+      sp.scale.set(scaleX, scaleY || scaleX, 1);
+      parent.add(sp);
+      return sp;
+    }
+
+    function addContactShadow(parent, x, y, z, radius) {
+      const sh = new THREE.Mesh(
+        new THREE.PlaneGeometry(radius * 2, radius * 2),
+        new THREE.MeshBasicMaterial({ map: contactShadowTex, transparent: true, opacity: 0.65, depthWrite: false })
+      );
+      sh.rotation.x = -Math.PI / 2;
+      sh.position.set(x, y + 0.005, z);
+      parent.add(sh);
+      return sh;
+    }
+
+    function createRealisticTree(parent, x, y, z, scale = 1) {
+      const g = new THREE.Group();
+      g.position.set(x, y, z);
+      g.scale.setScalar(scale);
+      parent.add(g);
+
+      const barkMat = new THREE.MeshStandardMaterial({ color: 0x4b382a, roughness: 0.9, metalness: 0.0 });
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.075, 1.38, 10), barkMat);
+      trunk.position.y = 0.69; trunk.castShadow = true; g.add(trunk);
+
+      // Forked branches
+      [[0.18, 1.28, 0.1, -0.45, 0.2], [-0.16, 1.22, -0.08, 0.48, -0.25], [0.05, 1.4, -0.14, 0.2, 0.42]].forEach(([bx, by, bz, rz, rx]) => {
+        const br = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.032, 0.65, 8), barkMat);
+        br.position.set(bx, by, bz); br.rotation.set(rx, 0, rz); br.castShadow = true; g.add(br);
+      });
+
+      // Layered alpha foliage cluster sprites (looks natural & organic!)
+      const leafMat = new THREE.SpriteMaterial({ map: foliageTex, transparent: true, depthWrite: false, alphaTest: 0.12 });
+      const clusterPts = [
+        [0, 1.85, 0, 1.1], [0.38, 1.65, 0.22, 0.85], [-0.36, 1.62, -0.18, 0.9],
+        [0.14, 2.08, -0.2, 0.82], [-0.18, 1.98, 0.26, 0.78], [0.28, 1.48, -0.26, 0.72],
+        [-0.28, 1.48, 0.22, 0.72], [0, 1.62, 0.05, 0.95]
+      ];
+      clusterPts.forEach(([lx, ly, lz, sc]) => {
+        const sp = new THREE.Sprite(leafMat);
+        sp.position.set(lx, ly, lz);
+        sp.scale.set(sc, sc * 0.85, 1);
+        g.add(sp);
+      });
+      return g;
+    }
+
+    function createDirectoryTexture(heading, sub, items) {
+      const c = document.createElement('canvas');
+      c.width = 256; c.height = 512;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#090f1a';
+      ctx.fillRect(0, 0, 256, 512);
+      ctx.fillStyle = '#0ea5e9';
+      ctx.fillRect(0, 0, 256, 68);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 19px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(heading, 128, 34);
+      ctx.font = '11px monospace';
+      ctx.fillText(sub, 128, 54);
+      items.forEach((it, idx) => {
+        const y = 102 + idx * 78;
+        ctx.fillStyle = 'rgba(30, 41, 59, 0.9)';
+        ctx.fillRect(18, y, 220, 62);
+        ctx.fillStyle = it.col;
+        ctx.fillRect(18, y, 6, 62);
+        ctx.fillStyle = '#f8fafc';
+        ctx.font = 'bold 13px Inter, sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText(it.name, 34, y + 26);
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '11px monospace';
+        ctx.fillText(it.fl, 34, y + 46);
+      });
+      ctx.fillStyle = '#34d399';
+      ctx.font = 'bold 12px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('TAP FOR 3D FLOOR BUDGET', 128, 466);
+      return new THREE.CanvasTexture(c);
+    }
+
+    function createUPITexture(label) {
+      const c = document.createElement('canvas');
+      c.width = 256; c.height = 256;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(0, 0, 256, 256);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(58, 30, 140, 140);
+      ctx.fillStyle = '#0f172a';
+      for (let r = 0; r < 10; r++) {
+        for (let col = 0; col < 10; col++) {
+          if ((r + col) % 2 === 0 || (r < 3 && col < 3) || (r > 6 && col < 3) || (r < 3 && col > 6)) {
+            ctx.fillRect(66 + col * 12, 38 + r * 12, 10, 10);
+          }
+        }
+      }
+      ctx.fillStyle = '#34d399';
+      ctx.font = 'bold 18px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(label, 128, 204);
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '12px sans-serif';
+      ctx.fillText('TAP TO EXTRACT RECEIPT', 128, 228);
+      return new THREE.CanvasTexture(c);
+    }
+
+    // Shared Interactive Registries (per env)
+    const interactiveByEnv = { mall: [], street: [] };
+    const anchorsByEnv = { mall: {}, street: {} };
+    const halosByEnv = { mall: [], street: [] };
+    const obstaclesByEnv = { mall: [], street: [] };
+    const walkersByEnv = { mall: [], street: [] };
+
+    function registerRing(env, targetGroup, x, y, z, radius, colorHex) {
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(radius * 0.82, radius, 36),
+        new THREE.MeshBasicMaterial({ color: colorHex, side: THREE.DoubleSide, transparent: true, opacity: 0.72 })
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(x, y + 0.008, z);
+      targetGroup.add(ring);
+      halosByEnv[env].push(ring);
+      return ring;
+    }
+
+    // Realistic Muted Wardrobe Pedestrian Factory (Natural Proportions, Neck, Shoes & Contact Shadow)
+    const outfitColors = [0x2a3441, 0x6b5b4d, 0x3b4d3f, 0x1e293b, 0x7c3a44, 0x4b5563, 0xb8a389, 0x2c3e50];
+    const pantsColors = [0x1c212b, 0x2b313c, 0x3a3733, 0x181c24];
+    const skinTones = [0xe8be96, 0xd4a373, 0xb67e4f, 0x8d5524, 0xf2d0b1];
+    const hairColors = [0x111318, 0x241914, 0x3b281c, 0x18161a];
+
+    function createWalker(env, targetGroup, index, startPos, opts = {}) {
+      const person = new THREE.Group();
+      const s = 0.92 + (index % 5) * 0.032;
+      person.scale.set(s, s, s);
+      const shirtMat = new THREE.MeshStandardMaterial({ color: outfitColors[index % outfitColors.length], roughness: 0.78, metalness: 0.02 });
+      const pantsMat = new THREE.MeshStandardMaterial({ color: pantsColors[index % pantsColors.length], roughness: 0.85, metalness: 0.0 });
+      const skinMat = new THREE.MeshStandardMaterial({ color: skinTones[index % skinTones.length], roughness: 0.62 });
+      const shoeMat = new THREE.MeshStandardMaterial({ color: index % 3 === 0 ? 0xe5e7eb : 0x18181b, roughness: 0.5 });
+
+      // Ground contact shadow right under feet
+      addContactShadow(person, 0, 0.005, 0, 0.36);
+
+      // Tapered jacket/shirt torso with rounded shoulders
+      const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.165, 0.145, 0.52, 16), shirtMat);
+      torso.scale.set(1.22, 1, 0.72);
+      torso.position.y = 1.12;
+      torso.castShadow = true;
+      person.add(torso);
+
+      const shoulders = new THREE.Mesh(new THREE.SphereGeometry(0.165, 14, 10), shirtMat);
+      shoulders.scale.set(1.28, 0.45, 0.72);
+      shoulders.position.y = 1.35;
+      person.add(shoulders);
+
+      // Neck connector
+      const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.055, 0.11, 10), skinMat);
+      neck.position.y = 1.43;
+      person.add(neck);
+
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.105, 18, 16), skinMat);
+      head.scale.set(0.95, 1.08, 1.0);
+      head.position.y = 1.56;
+      head.castShadow = true;
+      person.add(head);
+
+      const hair = new THREE.Mesh(
+        new THREE.SphereGeometry(0.112, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.58),
+        new THREE.MeshStandardMaterial({ color: hairColors[index % hairColors.length], roughness: 0.88 })
+      );
+      hair.scale.set(0.98, 1.05, 1.04);
+      hair.position.set(0, 1.57, -0.01);
+      person.add(hair);
+
+      // Legs + sneakers
+      const makeLeg = (lx) => {
+        const pivot = new THREE.Group();
+        pivot.position.set(lx, 0.86, 0);
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.05, 0.79, 12), pantsMat);
+        leg.position.y = -0.39; leg.castShadow = true; pivot.add(leg);
+        const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.055, 0.2), shoeMat);
+        shoe.position.set(0, -0.82, 0.045); shoe.castShadow = true; pivot.add(shoe);
+        person.add(pivot);
+        return pivot;
+      };
+      const leftLegPivot = makeLeg(-0.088);
+      const rightLegPivot = makeLeg(0.088);
+
+      // Arms + hands
+      const makeArm = (ax) => {
+        const pivot = new THREE.Group();
+        pivot.position.set(ax, 1.33, 0);
+        const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.038, 0.44, 12), shirtMat);
+        sleeve.position.y = -0.22; sleeve.castShadow = true; pivot.add(sleeve);
+        const hand = new THREE.Mesh(new THREE.SphereGeometry(0.034, 10, 10), skinMat);
+        hand.position.y = -0.46; pivot.add(hand);
+        person.add(pivot);
+        return pivot;
+      };
+      const leftArmPivot = makeArm(-0.22);
+      const rightArmPivot = makeArm(0.22);
+
+      // Subtle luxury paper shopping tote bag or backpack
+      if (index % 3 === 0) {
+        const bag = new THREE.Mesh(
+          new THREE.BoxGeometry(0.08, 0.24, 0.22),
+          new THREE.MeshStandardMaterial({ color: index % 2 === 0 ? 0xe7dfd1 : 0x1e293b, roughness: 0.65 })
+        );
+        bag.position.set(0, -0.58, 0.03);
+        rightArmPivot.add(bag);
+      } else if (index % 5 === 1) {
+        const pack = new THREE.Mesh(
+          new THREE.BoxGeometry(0.22, 0.32, 0.12),
+          new THREE.MeshStandardMaterial({ color: 0x26292e, roughness: 0.8 })
+        );
+        pack.position.set(0, 1.15, -0.15);
+        person.add(pack);
+      }
+
+      person.position.copy(startPos);
+      targetGroup.add(person);
+
+      walkersByEnv[env].push({
+        mesh: person, leftLegPivot, rightLegPivot, leftArmPivot, rightArmPivot, torso,
+        speed: opts.speed || (0.95 + (index % 4) * 0.13),
+        phase: index * 0.9,
+        isRail: !!opts.isRail,
+        railX: opts.railX || 0,
+        railY: opts.railY || 0,
+        dirZ: opts.dirZ || 1,
+        minZ: opts.minZ ?? -8,
+        maxZ: opts.maxZ ?? 10,
+        waypoints: opts.waypoints || null,
+        waypointIdx: opts.waypointIdx || 0,
+        laneOffset: opts.laneOffset || 0,
+        pauseTimer: 0
+      });
+    }
+
+    // ==========================================
+    // BUILD ENVIRONMENT 1: LUXURY MALL ATRIUM
+    // ==========================================
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0x526072, metalness: 0.85, roughness: 0.28, envMapIntensity: 0.65 });
+    const brassMat = new THREE.MeshStandardMaterial({ color: 0xc9a032, metalness: 0.88, roughness: 0.28, envMapIntensity: 0.72 });
+    const glassMat = new THREE.MeshPhysicalMaterial({ color: 0x93c5fd, transparent: true, opacity: 0.22, roughness: 0.08, metalness: 0.12 });
+
+    // Mall Lighting — Dramatic Architectural Contrast (No chalky washout!)
+    mallGroup.add(new THREE.AmbientLight(0xdbe8f8, 0.24));
+    const mallSun = new THREE.DirectionalLight(0xfff1d6, 1.05);
+    mallSun.position.set(7, 17, 9);
+    mallSun.castShadow = true;
+    mallSun.shadow.mapSize.set(2048, 2048);
+    mallSun.shadow.bias = -0.0005;
+    mallSun.shadow.camera.near = 1; mallSun.shadow.camera.far = 45;
+    mallSun.shadow.camera.left = -16; mallSun.shadow.camera.right = 16;
+    mallSun.shadow.camera.top = 16; mallSun.shadow.camera.bottom = -16;
+    mallGroup.add(mallSun);
+
+    const mallWarmLeft = new THREE.PointLight(0xffcf7d, 1.35, 13);
+    mallWarmLeft.position.set(-6.2, 2.7, -0.5);
+    mallGroup.add(mallWarmLeft);
+    const mallCoolRight = new THREE.PointLight(0x7dd3fc, 1.15, 13);
+    mallCoolRight.position.set(6.2, 2.7, -0.5);
+    mallGroup.add(mallCoolRight);
+    const mallKioskLight = new THREE.PointLight(0xffd992, 1.25, 8);
+    mallKioskLight.position.set(-1.95, 2.15, 1.45);
+    mallGroup.add(mallKioskLight);
+    const mallBackGlow = new THREE.PointLight(0x94a3b8, 0.55, 16);
+    mallBackGlow.position.set(0, 5.2, -7.8);
+    mallGroup.add(mallBackGlow);
+
+    // Polished Italian Terrazzo Floor (Diffuse + Roughness + Bump!)
+    const mallFloor = new THREE.Mesh(
+      new THREE.PlaneGeometry(28, 34),
+      new THREE.MeshStandardMaterial({
+        map: terrazzoPBR.map,
+        roughnessMap: terrazzoPBR.roughnessMap,
+        bumpMap: terrazzoPBR.bumpMap,
+        bumpScale: 0.02,
+        color: 0xa69f94,
+        roughness: 0.85,
+        metalness: 0.1,
+        envMapIntensity: 0.52
+      })
+    );
+    mallFloor.rotation.x = -Math.PI / 2;
+    mallFloor.receiveShadow = true;
+    mallGroup.add(mallFloor);
+
+    // Inlaid Brushed Brass Floor Medallion
+    const medallion = new THREE.Mesh(
+      new THREE.RingGeometry(1.9, 2.04, 64),
+      new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.9, roughness: 0.22, side: THREE.DoubleSide })
+    );
+    medallion.rotation.x = -Math.PI / 2;
+    medallion.position.set(0, 0.004, 2.85);
+    mallGroup.add(medallion);
+
+    // Back Atrium Architectural Fluted Stone Wall with Lit Luxury Window Bays
+    const backWall = new THREE.Mesh(
+      new THREE.BoxGeometry(26, 9.6, 0.6),
+      new THREE.MeshStandardMaterial({
+        map: flutedWallPBR.map,
+        bumpMap: flutedWallPBR.bumpMap,
+        bumpScale: 0.04,
+        roughness: 0.65,
+        metalness: 0.12
+      })
+    );
+    backWall.position.set(0, 4.8, -12.0);
+    mallGroup.add(backWall);
+
+    [-6.6, -2.2, 2.2, 6.6].forEach((ax, idx) => {
+      const bay = new THREE.Mesh(
+        new THREE.PlaneGeometry(3.1, 3.4),
+        new THREE.MeshStandardMaterial({
+          color: idx % 2 === 0 ? 0x263344 : 0x2f2822,
+          emissive: idx % 2 === 0 ? 0x38bdf8 : 0xfbbf24,
+          emissiveIntensity: 0.14,
+          roughness: 0.15,
+          metalness: 0.2
+        })
+      );
+      bay.position.set(ax, 6.2, -11.66);
+      mallGroup.add(bay);
+      // Dark anodized mullions & brass sill
+      const sill = new THREE.Mesh(new THREE.BoxGeometry(3.25, 0.09, 0.14), brassMat);
+      sill.position.set(ax, 4.5, -11.64); mallGroup.add(sill);
+      const mullionV = new THREE.Mesh(new THREE.BoxGeometry(0.05, 3.4, 0.08), steelMat);
+      mullionV.position.set(ax, 6.2, -11.62); mallGroup.add(mullionV);
+      addGlowSprite(mallGroup, idx % 2 === 0 ? coolGlowTex : warmGlowTex, ax, 6.2, -11.2, 4.2, 2.8, 0.18);
+    });
+
+    // Illuminated Skylight Ceiling + Hanging Brass Orb Chandeliers + Volumetric Dust Motes
+    const skylight = new THREE.Mesh(
+      new THREE.PlaneGeometry(13.5, 28),
+      new THREE.MeshBasicMaterial({ color: 0xe2eef8, transparent: true, opacity: 0.42, side: THREE.DoubleSide })
+    );
+    skylight.rotation.x = Math.PI / 2;
+    skylight.position.set(0, 9.2, 1);
+    mallGroup.add(skylight);
+
+    for (let z = -10; z <= 12; z += 3.2) {
+      const truss = new THREE.Mesh(new THREE.BoxGeometry(12.6, 0.18, 0.18), steelMat);
+      truss.position.set(0, 9.06, z);
+      mallGroup.add(truss);
+    }
+
+    // Hanging Warm Brass Pendant Chandeliers along Atrium Centerline (visible in Atrium framing)
+    [-2.8, 1.6, 5.6].forEach((cz) => {
+      const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 3.2, 8), brassMat);
+      rod.position.set(0, 7.55, cz); mallGroup.add(rod);
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.12, 0.08, 16), brassMat);
+      cap.position.set(0, 6.08, cz); mallGroup.add(cap);
+      const globe = new THREE.Mesh(new THREE.SphereGeometry(0.2, 18, 18), new THREE.MeshBasicMaterial({ color: 0xffefc9 }));
+      globe.position.set(0, 5.88, cz); mallGroup.add(globe);
+      addGlowSprite(mallGroup, warmGlowTex, 0, 5.88, cz, 2.2, 2.2, 0.42);
+    });
+
+    // Floating sunlit dust motes catching atrium skylight
+    for (let i = 0; i < 48; i++) {
+      const mote = new THREE.Mesh(
+        new THREE.SphereGeometry(0.018, 6, 6),
+        new THREE.MeshBasicMaterial({ color: 0xfffbeb, transparent: true, opacity: 0.35 + Math.random() * 0.35 })
+      );
+      mote.position.set((Math.random() - 0.5) * 10, 1.2 + Math.random() * 6.5, -5 + Math.random() * 14);
+      mote.userData = { baseY: mote.position.y, speed: 0.3 + Math.random() * 0.5, phase: Math.random() * Math.PI * 2 };
+      mallGroup.add(mote);
+      mallDustPoints.push(mote);
+    }
+
+    [-2.5, 2.5].forEach((sx) => {
+      const shaft = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.0, 3.3, 9.1, 20, 1, true),
+        new THREE.MeshBasicMaterial({ color: 0xfff7e6, transparent: true, opacity: 0.032, side: THREE.DoubleSide, depthWrite: false })
+      );
+      shaft.position.set(sx, 4.55, 2.5);
+      mallGroup.add(shaft);
+    });
+
+    // Structural Columns with Brass Cove Collars
+    [[-5.6, -5.5], [5.6, -5.5], [-5.6, 4.5], [5.6, 4.5], [-5.6, 11.5], [5.6, 11.5]].forEach(([cx, cz]) => {
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 9.2, 24), steelMat);
+      col.position.set(cx, 4.6, cz);
+      col.castShadow = true; col.receiveShadow = true;
+      mallGroup.add(col);
+      const collar = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.03, 12, 24), new THREE.MeshBasicMaterial({ color: 0xfde68a }));
+      collar.rotation.x = Math.PI / 2;
+      collar.position.set(cx, 4.1, cz);
+      mallGroup.add(collar);
+    });
+
+    // Upper Mezzanine Galleries + Warm Under-Glow Strips
+    const mezzMat = new THREE.MeshStandardMaterial({ color: 0x1e2836, roughness: 0.48, metalness: 0.28, envMapIntensity: 0.45 });
+    [-8.2, 8.2].forEach((gx) => {
+      const slab = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.35, 28), mezzMat);
+      slab.position.set(gx, 4.2, 1);
+      mallGroup.add(slab);
+      const glassX = gx < 0 ? gx + 2.55 : gx - 2.55;
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.05, 28), glassMat);
+      rail.position.set(glassX, 4.9, 1);
+      mallGroup.add(rail);
+      const hr = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 28, 12), brassMat);
+      hr.rotation.x = Math.PI / 2;
+      hr.position.set(glassX, 5.44, 1);
+      mallGroup.add(hr);
+      const ledStrip = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.05, 26), new THREE.MeshBasicMaterial({ color: 0xfde68a }));
+      ledStrip.position.set(glassX, 4.01, 1);
+      mallGroup.add(ledStrip);
+    });
+
+    const backBridge = new THREE.Mesh(new THREE.BoxGeometry(22, 0.35, 4.5), mezzMat);
+    backBridge.position.set(0, 4.2, -9.5);
+    mallGroup.add(backBridge);
+    const backRail = new THREE.Mesh(new THREE.BoxGeometry(11.4, 1.05, 0.06), glassMat);
+    backRail.position.set(0, 4.9, -7.28);
+    mallGroup.add(backRail);
+    const backStrip = new THREE.Mesh(new THREE.BoxGeometry(11.4, 0.05, 0.06), new THREE.MeshBasicMaterial({ color: 0xfde68a }));
+    backStrip.position.set(0, 4.01, -7.28);
+    mallGroup.add(backStrip);
+
+    // Animated Escalator
+    const escGroup = new THREE.Group();
+    escGroup.position.set(0, 0, -6.2);
+    mallGroup.add(escGroup);
+    [-0.78, 0.78].forEach((ex) => {
+      const side = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.9, 8.4), glassMat);
+      side.position.set(ex, 2.2, -2.5);
+      side.rotation.x = 0.52;
+      escGroup.add(side);
+    });
+    const mallEscSteps = [];
+    for (let i = 0; i < 18; i++) {
+      const step = new THREE.Mesh(
+        new THREE.BoxGeometry(1.36, 0.08, 0.34),
+        new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.75, roughness: 0.32 })
+      );
+      step.userData = { progress: i / 18 };
+      escGroup.add(step);
+      mallEscSteps.push(step);
+    }
+
+    // Architectural Stone Planters, Realistic Layered Trees & Walnut Benches
+    function addMallPlanter(x, z) {
+      const g = new THREE.Group();
+      g.position.set(x, 0, z);
+      mallGroup.add(g);
+      obstaclesByEnv.mall.push({ x, z, radius: 1.15 });
+      addContactShadow(g, 0, 0.004, 0, 0.95);
+      const pot = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.56, 0.44, 0.56, 28),
+        new THREE.MeshStandardMaterial({ map: flutedWallPBR.map, bumpMap: flutedWallPBR.bumpMap, bumpScale: 0.025, color: 0x6b7280, roughness: 0.65 })
+      );
+      pot.position.y = 0.28; pot.castShadow = true; pot.receiveShadow = true; g.add(pot);
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(0.56, 0.03, 12, 32), brassMat);
+      rim.rotation.x = Math.PI / 2; rim.position.y = 0.56; g.add(rim);
+      const soil = new THREE.Mesh(new THREE.CircleGeometry(0.52, 24), new THREE.MeshStandardMaterial({ color: 0x2b2017, roughness: 0.95 }));
+      soil.rotation.x = -Math.PI / 2; soil.position.y = 0.54; g.add(soil);
+      createRealisticTree(g, 0, 0.48, 0, 1.0);
+      const benchMat = new THREE.MeshStandardMaterial({ map: oakBenchPBR.map, bumpMap: oakBenchPBR.bumpMap, bumpScale: 0.02, roughness: 0.48 });
+      const bench = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.07, 0.48), benchMat);
+      bench.position.set(0, 0.44, 0.72); bench.castShadow = true; g.add(bench);
+      [-0.56, 0.56].forEach((lx) => {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.42, 0.42), steelMat);
+        leg.position.set(lx, 0.21, 0.72); leg.castShadow = true; g.add(leg);
+      });
+    }
+    addMallPlanter(2.4, 5.2);
+    addMallPlanter(-2.6, -2.4);
+
+    // Storefront 1: AETHER STUDIO (Rich Interior!)
+    const aetherStore = new THREE.Group();
+    aetherStore.position.set(-7.8, 0, -0.5);
+    mallGroup.add(aetherStore);
+      const aetherBack = new THREE.Mesh(
+      new THREE.BoxGeometry(2.6, 3.8, 6.8),
+      new THREE.MeshStandardMaterial({ map: flutedWallPBR.map, bumpMap: flutedWallPBR.bumpMap, bumpScale: 0.03, color: 0x162232, roughness: 0.58 })
+    );
+    aetherBack.position.set(-1.1, 1.9, 0); aetherStore.add(aetherBack);
+    const aetherSign = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 1.05), new THREE.MeshBasicMaterial({ map: createSignTexture('AETHER STUDIO', 'FOOTWEAR & APPAREL • L1', '#0c121c', '#34d399') }));
+    aetherSign.rotation.y = Math.PI / 2; aetherSign.position.set(0.24, 3.05, 0); aetherStore.add(aetherSign);
+    // Display Shelves + Secondary Shoes
+    [-1.4, 1.4].forEach((sz) => {
+      const shelf = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.06, 1.6), brassMat);
+      shelf.position.set(0.26, 1.5, sz); aetherStore.add(shelf);
+      const box = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.14, 0.34), new THREE.MeshStandardMaterial({ color: sz < 0 ? 0x10b981 : 0xf8fafc, roughness: 0.4 }));
+      box.position.set(0.28, 1.6, sz); aetherStore.add(box);
+    });
+    const aetherGlow = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 6.2), new THREE.MeshBasicMaterial({ color: 0x34d399 }));
+    aetherGlow.position.set(0.24, 2.42, 0); aetherStore.add(aetherGlow);
+    const snkPed = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.42, 0.46, 0.95, 36),
+      new THREE.MeshStandardMaterial({ map: terrazzoPBR.map, color: 0xf4f0ea, roughness: 0.22, metalness: 0.06 })
+    );
+    snkPed.position.set(0.45, 0.475, 0); snkPed.castShadow = true; aetherStore.add(snkPed);
+    const snkBrassTrim = new THREE.Mesh(new THREE.TorusGeometry(0.425, 0.015, 12, 36), brassMat);
+    snkBrassTrim.rotation.x = Math.PI / 2; snkBrassTrim.position.set(0.45, 0.95, 0); aetherStore.add(snkBrassTrim);
+
+    // Sculpted Carbon Runner Sneaker (Extruded Midsole + Tapered Toe + Heel Counter + Accent Stripe!)
+    const mallSneaker = new THREE.Group();
+    mallSneaker.position.set(0.45, 1.03, 0);
+    aetherStore.add(mallSneaker);
+    const soleShape = new THREE.Shape();
+    soleShape.moveTo(-0.2, 0.0); soleShape.lineTo(0.22, 0.0);
+    soleShape.quadraticCurveTo(0.26, 0.02, 0.22, 0.055);
+    soleShape.lineTo(0.08, 0.05); soleShape.lineTo(-0.18, 0.065);
+    soleShape.quadraticCurveTo(-0.24, 0.04, -0.2, 0.0);
+    const midsoleGeo = new THREE.ExtrudeGeometry(soleShape, { depth: 0.12, bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.008, bevelSegments: 3 });
+    midsoleGeo.center();
+    const midsole = new THREE.Mesh(midsoleGeo, new THREE.MeshStandardMaterial({ color: 0xf5f5f4, roughness: 0.35 }));
+    midsole.position.y = 0.01; midsole.castShadow = true; mallSneaker.add(midsole);
+    const upperShape = new THREE.Shape();
+    upperShape.moveTo(-0.18, 0.02); upperShape.lineTo(0.18, 0.02);
+    upperShape.quadraticCurveTo(0.17, 0.085, 0.06, 0.105);
+    upperShape.lineTo(-0.04, 0.17); upperShape.lineTo(-0.14, 0.175);
+    upperShape.quadraticCurveTo(-0.2, 0.12, -0.18, 0.02);
+    const upperGeo = new THREE.ExtrudeGeometry(upperShape, { depth: 0.1, bevelEnabled: true, bevelThickness: 0.018, bevelSize: 0.012, bevelSegments: 3 });
+    upperGeo.center();
+    const snkUpper = new THREE.Mesh(upperGeo, new THREE.MeshStandardMaterial({ color: 0x0e6b54, roughness: 0.58, metalness: 0.05 }));
+    snkUpper.position.set(-0.02, 0.085, 0); snkUpper.castShadow = true; mallSneaker.add(snkUpper);
+    const snkStripe = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.022, 0.142), new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.85, roughness: 0.25 }));
+    snkStripe.position.set(0.01, 0.075, 0); snkStripe.rotation.z = -0.18; mallSneaker.add(snkStripe);
+    const snkLaces = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.02, 0.07), new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.85 }));
+    snkLaces.position.set(0.04, 0.115, 0); snkLaces.rotation.z = -0.45; mallSneaker.add(snkLaces);
+    const snkHit = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 1.2, 16), new THREE.MeshBasicMaterial({ visible: false }));
+    snkHit.position.set(0.45, 1.05, 0); snkHit.userData = { hotspotKey: 'mall_sneakers' };
+    aetherStore.add(snkHit);
+    interactiveByEnv.mall.push(snkHit);
+    anchorsByEnv.mall.mall_sneakers = mallSneaker;
+    registerRing('mall', mallGroup, -7.35, 0.955, -0.5, 0.36, 0x34d399);
+
+    // Storefront 2: SONIC LAB (Rich Interior!)
+    const sonicStore = new THREE.Group();
+    sonicStore.position.set(7.8, 0, -0.5);
+    mallGroup.add(sonicStore);
+    const sonicBack = new THREE.Mesh(
+      new THREE.BoxGeometry(2.6, 3.8, 6.8),
+      new THREE.MeshStandardMaterial({ map: flutedWallPBR.map, bumpMap: flutedWallPBR.bumpMap, bumpScale: 0.03, color: 0x141e30, roughness: 0.52 })
+    );
+    sonicBack.position.set(1.1, 1.9, 0); sonicStore.add(sonicBack);
+    const sonicSign = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 1.05), new THREE.MeshBasicMaterial({ map: createSignTexture('SONIC LAB', 'FLAGSHIP AUDIO & WEARABLES', '#0b1324', '#38bdf8') }));
+    sonicSign.rotation.y = -Math.PI / 2; sonicSign.position.set(-0.24, 3.05, 0); sonicStore.add(sonicSign);
+    [-1.5, 1.5].forEach((sz) => {
+      const tower = new THREE.Mesh(new THREE.BoxGeometry(0.32, 1.45, 0.36), new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.6, roughness: 0.25 }));
+      tower.position.set(-0.35, 0.72, sz); sonicStore.add(tower);
+      const cone = new THREE.Mesh(new THREE.RingGeometry(0.06, 0.1, 20), new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide }));
+      cone.rotation.y = -Math.PI / 2; cone.position.set(-0.52, 1.05, sz); sonicStore.add(cone);
+    });
+    const sonicGlow = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 6.2), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+    sonicGlow.position.set(-0.24, 2.42, 0); sonicStore.add(sonicGlow);
+    const techPed = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.42, 0.46, 0.95, 36),
+      new THREE.MeshStandardMaterial({ color: 0x19202b, metalness: 0.55, roughness: 0.26 })
+    );
+    techPed.position.set(-0.45, 0.475, 0); techPed.castShadow = true; sonicStore.add(techPed);
+    // Sculpted Studio ANC Headphones on brushed steel stand
+    const standPole = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.018, 0.36, 12), steelMat);
+    standPole.position.set(-0.45, 1.12, 0); sonicStore.add(standPole);
+    const mallPhones = new THREE.Group();
+    mallPhones.position.set(-0.45, 1.24, 0);
+    sonicStore.add(mallPhones);
+    const bandMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.42, metalness: 0.55 });
+    const chromeMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.18, metalness: 0.92 });
+    const leatherMat = new THREE.MeshStandardMaterial({ color: 0x111318, roughness: 0.62, metalness: 0.08 });
+    mallPhones.add(new THREE.Mesh(new THREE.TorusGeometry(0.145, 0.024, 16, 40, Math.PI), bandMat));
+    [-0.148, 0.148].forEach((ex) => {
+      const yoke = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.06, 10), chromeMat);
+      yoke.position.set(ex, 0.005, 0); mallPhones.add(yoke);
+      const outerShell = new THREE.Mesh(new THREE.CylinderGeometry(0.066, 0.072, 0.044, 28), chromeMat);
+      outerShell.rotation.z = Math.PI / 2; outerShell.position.set(ex, -0.045, 0); outerShell.castShadow = true; mallPhones.add(outerShell);
+      const cushion = new THREE.Mesh(new THREE.TorusGeometry(0.056, 0.02, 12, 24), leatherMat);
+      cushion.rotation.y = Math.PI / 2; cushion.position.set(ex < 0 ? ex + 0.026 : ex - 0.026, -0.045, 0); mallPhones.add(cushion);
+      const accentRing = new THREE.Mesh(new THREE.RingGeometry(0.036, 0.042, 28), new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide }));
+      accentRing.rotation.y = Math.PI / 2; accentRing.position.set(ex < 0 ? ex - 0.023 : ex + 0.023, -0.045, 0); mallPhones.add(accentRing);
+    });
+    const phHit = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 1.2, 16), new THREE.MeshBasicMaterial({ visible: false }));
+    phHit.position.set(-0.45, 1.05, 0); phHit.userData = { hotspotKey: 'mall_headphones' };
+    sonicStore.add(phHit);
+    interactiveByEnv.mall.push(phHit);
+    anchorsByEnv.mall.mall_headphones = mallPhones;
+    registerRing('mall', mallGroup, 7.35, 0.955, -0.5, 0.36, 0xfb7185);
+
+    // Kiosk: ROMA BAR (Fluted Walnut Counter, Veined Marble Top, Multi-Part Espresso Machine & Pastry Case)
+    const romaKiosk = new THREE.Group();
+    romaKiosk.position.set(-1.95, 0, 1.35);
+    mallGroup.add(romaKiosk);
+    obstaclesByEnv.mall.push({ x: -1.95, z: 1.35, radius: 1.45 });
+    addContactShadow(romaKiosk, 0, 0.004, 0, 1.38);
+    const kCounter = new THREE.Mesh(
+      new THREE.BoxGeometry(1.94, 0.96, 1.08),
+      new THREE.MeshStandardMaterial({ map: walnutPBR.map, bumpMap: walnutPBR.bumpMap, bumpScale: 0.035, roughness: 0.56 })
+    );
+    kCounter.position.y = 0.48; kCounter.castShadow = true; kCounter.receiveShadow = true; romaKiosk.add(kCounter);
+    const footRail = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 1.9, 12), brassMat);
+    footRail.rotation.z = Math.PI / 2; footRail.position.set(0, 0.16, 0.62); romaKiosk.add(footRail);
+    const kTop = new THREE.Mesh(
+      new THREE.BoxGeometry(2.04, 0.055, 1.18),
+      new THREE.MeshStandardMaterial({ map: terrazzoPBR.map, color: 0xf7f5f0, roughness: 0.18, metalness: 0.06 })
+    );
+    kTop.position.y = 0.985; kTop.receiveShadow = true; romaKiosk.add(kTop);
+    const kBanner = new THREE.Mesh(new THREE.BoxGeometry(1.98, 0.46, 0.08), new THREE.MeshBasicMaterial({ map: createSignTexture('ROMA BAR', 'ARTISANAL ESPRESSO & GELATO', '#18110b', '#e5b961') }));
+    kBanner.position.set(0, 2.34, -0.35); romaKiosk.add(kBanner);
+    [-0.86, 0.86].forEach((px) => {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 1.35, 12), brassMat);
+      pole.position.set(px, 1.65, -0.35); romaKiosk.add(pole);
+    });
+    // Warm pendant glow under canopy
+    [-0.42, 0.42].forEach((px) => {
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 10), new THREE.MeshBasicMaterial({ color: 0xffe8b0 }));
+      bulb.position.set(px, 2.08, 0.05); romaKiosk.add(bulb);
+      addGlowSprite(romaKiosk, warmGlowTex, px, 2.06, 0.05, 0.85, 0.85, 0.35);
+    });
+    // Multi-part Stainless Commercial Espresso Machine
+    const espChassis = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.32, 0.32), new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.92, roughness: 0.2 }));
+    espChassis.position.set(0.02, 1.18, -0.22); espChassis.castShadow = true; romaKiosk.add(espChassis);
+    const espTop = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.04, 0.34), brassMat);
+    espTop.position.set(0.02, 1.35, -0.22); romaKiosk.add(espTop);
+    [-0.1, 0.14].forEach((gx) => {
+      const grp = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.06, 16), brassMat);
+      grp.position.set(gx, 1.14, -0.04); romaKiosk.add(grp);
+      const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.018, 0.045, 12), new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.2 }));
+      cup.position.set(gx, 1.04, -0.04); romaKiosk.add(cup);
+      const stackCup = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.02, 0.045, 12), new THREE.MeshStandardMaterial({ color: 0xfafafa, roughness: 0.25 }));
+      stackCup.position.set(gx, 1.39, -0.24); romaKiosk.add(stackCup);
+    });
+    // Curved glass pastry/gelato sneeze guard
+    const caseGlass = new THREE.Mesh(
+      new THREE.BoxGeometry(0.48, 0.22, 0.34),
+      new THREE.MeshPhysicalMaterial({ color: 0xdff2ff, transparent: true, opacity: 0.24, roughness: 0.06, metalness: 0.12 })
+    );
+    caseGlass.position.set(-0.56, 1.12, 0.2); romaKiosk.add(caseGlass);
+    // Gelato
+    const gelatoAnchor = new THREE.Group();
+    gelatoAnchor.position.set(-0.56, 1.01, 0.2);
+    romaKiosk.add(gelatoAnchor);
+    const gCup = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.055, 0.11, 20), new THREE.MeshStandardMaterial({ color: 0xfef3c7 }));
+    gCup.position.y = 0.055; gelatoAnchor.add(gCup);
+    const gScoop = new THREE.Mesh(new THREE.SphereGeometry(0.068, 16, 16), new THREE.MeshStandardMaterial({ color: 0x84cc16 }));
+    gScoop.position.y = 0.125; gelatoAnchor.add(gScoop);
+    const gHit = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.45, 14), new THREE.MeshBasicMaterial({ visible: false }));
+    gHit.position.y = 0.2; gHit.userData = { hotspotKey: 'mall_gelato' }; gelatoAnchor.add(gHit);
+    interactiveByEnv.mall.push(gHit);
+    anchorsByEnv.mall.mall_gelato = gelatoAnchor;
+    registerRing('mall', mallGroup, -2.51, 1.01, 1.55, 0.18, 0x34d399);
+    // UPI Terminal
+    const upiAnchor = new THREE.Group();
+    upiAnchor.position.set(0.56, 1.01, 0.2);
+    romaKiosk.add(upiAnchor);
+    const upiMesh = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.26, 0.08), new THREE.MeshStandardMaterial({ map: createUPITexture('ROMA BAR • ₹480'), roughness: 0.25 }));
+    upiMesh.position.y = 0.13; upiMesh.rotation.x = -0.22; upiAnchor.add(upiMesh);
+    const rHit = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.45, 14), new THREE.MeshBasicMaterial({ visible: false }));
+    rHit.position.y = 0.2; rHit.userData = { hotspotKey: 'mall_receipt' }; upiAnchor.add(rHit);
+    interactiveByEnv.mall.push(rHit);
+    anchorsByEnv.mall.mall_receipt = upiAnchor;
+    registerRing('mall', mallGroup, -1.39, 1.01, 1.55, 0.18, 0x38bdf8);
+
+    // Directory Totem
+    const dirGroup = new THREE.Group();
+    dirGroup.position.set(2.35, 0, 1.35);
+    mallGroup.add(dirGroup);
+    obstaclesByEnv.mall.push({ x: 2.35, z: 1.35, radius: 0.78 });
+    const dirBase = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.12, 0.45), steelMat);
+    dirBase.position.y = 0.06; dirGroup.add(dirBase);
+    const dirScreen = new THREE.Mesh(
+      new THREE.BoxGeometry(0.68, 1.75, 0.12),
+      new THREE.MeshStandardMaterial({
+        map: createDirectoryTexture('UB CITY ATRIUM', 'WEEKEND LUXURY FEST', [
+          { name: 'AETHER STUDIO', fl: 'L1 WEST', col: '#34d399' },
+          { name: 'SONIC LAB TECH', fl: 'L1 EAST', col: '#38bdf8' },
+          { name: 'ROMA ESPRESSO', fl: 'ATRIUM', col: '#fbbf24' },
+          { name: 'SKYLINE DINING', fl: 'LEVEL 2', col: '#a78bfa' }
+        ]),
+        roughness: 0.2
+      })
+    );
+    dirScreen.position.y = 0.98; dirScreen.castShadow = true; dirGroup.add(dirScreen);
+    const dirHit = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.9, 0.45), new THREE.MeshBasicMaterial({ visible: false }));
+    dirHit.position.y = 0.95; dirHit.userData = { hotspotKey: 'mall_directory' }; dirGroup.add(dirHit);
+    interactiveByEnv.mall.push(dirHit);
+    anchorsByEnv.mall.mall_directory = dirScreen;
+    registerRing('mall', mallGroup, 2.35, 0.01, 1.35, 0.56, 0x38bdf8);
+
+    // ==========================================
+    // EXPANDED MALL PERIMETER SHOPS (Covers ALL Edges & Corners!)
+    // ==========================================
+    function buildCornerBoutique({ x, y = 0, z, rotY = 0, w = 5.4, h = 3.85, title, sub, wallCol, accent, bgHex, hotspotKey, propType }) {
+      const grp = new THREE.Group();
+      grp.position.set(x, y, z);
+      grp.rotation.y = rotY;
+      mallGroup.add(grp);
+
+      const shell = new THREE.Mesh(
+        new THREE.BoxGeometry(2.6, h, w),
+        new THREE.MeshStandardMaterial({ map: flutedWallPBR.map, bumpMap: flutedWallPBR.bumpMap, bumpScale: 0.03, color: wallCol, roughness: 0.6 })
+      );
+      shell.position.set(-1.1, h / 2, 0);
+      grp.add(shell);
+
+      // Warm backlit recessed window alcove
+      const alcove = new THREE.Mesh(
+        new THREE.PlaneGeometry(w - 0.9, h - 1.45),
+        new THREE.MeshStandardMaterial({ color: wallCol, emissive: accent, emissiveIntensity: 0.16, roughness: 0.25 })
+      );
+      alcove.rotation.y = Math.PI / 2;
+      alcove.position.set(0.22, 1.38, 0);
+      grp.add(alcove);
+
+      // Glass storefront pane + brass vertical mullions
+      const pane = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.5, h - 1.15), glassMat);
+      pane.rotation.y = Math.PI / 2; pane.position.set(0.28, 1.35, 0); grp.add(pane);
+      [-w * 0.44, 0, w * 0.44].forEach((mz) => {
+        const mull = new THREE.Mesh(new THREE.BoxGeometry(0.05, h - 0.95, 0.06), brassMat);
+        mull.position.set(0.29, 1.45, mz); grp.add(mull);
+      });
+
+      // Illuminated Marquee Fascia
+      const sign = new THREE.Mesh(
+        new THREE.PlaneGeometry(w - 0.8, 0.92),
+        new THREE.MeshBasicMaterial({ map: createSignTexture(title, sub, bgHex, accent) })
+      );
+      sign.rotation.y = Math.PI / 2; sign.position.set(0.26, h - 0.65, 0); grp.add(sign);
+
+      // LED cove trim line
+      const led = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, w - 0.6), new THREE.MeshBasicMaterial({ color: accent }));
+      led.position.set(0.26, h - 1.18, 0); grp.add(led);
+
+      // Optional display pedestal & hero prop (for interactive corner boutiques)
+      if (propType) {
+        const ped = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.36, 0.4, 0.9, 28),
+          new THREE.MeshStandardMaterial({ color: wallCol, roughness: 0.28, metalness: 0.25 })
+        );
+        ped.position.set(0.62, 0.45, 0); ped.castShadow = true; grp.add(ped);
+        const anchor = new THREE.Group();
+        anchor.position.set(0.62, 1.02, 0);
+        grp.add(anchor);
+
+        if (propType === 'perfume') {
+          const bottle = new THREE.Mesh(
+            new THREE.BoxGeometry(0.16, 0.24, 0.09),
+            new THREE.MeshPhysicalMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.85, roughness: 0.08, metalness: 0.15 })
+          );
+          bottle.position.y = 0.12; anchor.add(bottle);
+          const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.08, 16), brassMat);
+          cap.position.y = 0.28; anchor.add(cap);
+        } else if (propType === 'watch') {
+          const box = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.08, 0.24), new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.4 }));
+          box.position.y = 0.04; anchor.add(box);
+          const ring = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.018, 12, 24), brassMat);
+          ring.position.y = 0.18; anchor.add(ring);
+          const dial = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.025, 20), new THREE.MeshBasicMaterial({ color: 0xfef3c7 }));
+          dial.rotation.x = Math.PI / 2; dial.position.set(0, 0.18, 0.01); anchor.add(dial);
+        }
+
+        if (hotspotKey) {
+          const hit = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.56, 1.15, 14), new THREE.MeshBasicMaterial({ visible: false }));
+          hit.position.set(0.62, 1.0, 0); hit.userData = { hotspotKey }; grp.add(hit);
+          interactiveByEnv.mall.push(hit);
+          anchorsByEnv.mall[hotspotKey] = anchor;
+          const worldPt = new THREE.Vector3(0.62, 0.91, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), rotY);
+          registerRing('mall', mallGroup, x + worldPt.x, y + worldPt.y, z + worldPt.z, 0.34, accent);
+        }
+      }
+      return grp;
+    }
+
+    // Ground Level Left Wing Corners
+    buildCornerBoutique({ x: -7.8, z: -6.8, w: 5.5, title: 'MAISON LUMIÈRE', sub: 'PARFUMS & BEAUTY', wallCol: 0x2a2018, accent: '#f59e0b', bgHex: '#1c140c', hotspotKey: 'mall_perfume', propType: 'perfume' });
+    buildCornerBoutique({ x: -7.8, z: 5.8, w: 5.5, title: 'VERDE BOTANICA', sub: 'HOME & LIVING', wallCol: 0x182b24, accent: '#34d399', bgHex: '#0b1914' });
+    buildCornerBoutique({ x: -7.8, z: 11.4, w: 5.2, title: 'SOLARIS OPTICS', sub: 'LUXURY EYEWEAR', wallCol: 0x1d2534, accent: '#7dd3fc', bgHex: '#0b1220' });
+
+    // Ground Level Right Wing Corners
+    buildCornerBoutique({ x: 7.8, z: -6.8, rotY: Math.PI, w: 5.5, title: 'CHRONO GENÈVE', sub: 'SWISS TIMEPIECES', wallCol: 0x1b1917, accent: '#eab308', bgHex: '#12100d', hotspotKey: 'mall_watch', propType: 'watch' });
+    buildCornerBoutique({ x: 7.8, z: 5.8, rotY: Math.PI, w: 5.5, title: 'ATELIER NOIR', sub: 'LEATHER & TRAVEL', wallCol: 0x261d24, accent: '#fb7185', bgHex: '#160d14' });
+    buildCornerBoutique({ x: 7.8, z: 11.4, rotY: Math.PI, w: 5.2, title: 'VELVET COUTURE', sub: 'TAILORING & SILK', wallCol: 0x221d2d, accent: '#c084fc', bgHex: '#130e1c' });
+
+    // Rear Ground Corners Flanking the Escalator
+    buildCornerBoutique({ x: -4.1, z: -10.8, rotY: -Math.PI / 2, w: 5.6, h: 3.7, title: 'GOURMET MARKET', sub: 'ARTISAN PANTRY', wallCol: 0x1e2b26, accent: '#4ade80', bgHex: '#0d1914' });
+    buildCornerBoutique({ x: 4.1, z: -10.8, rotY: -Math.PI / 2, w: 5.6, h: 3.7, title: 'VELVET LOUNGE', sub: 'FINE DINING & WINE', wallCol: 0x2b1f22, accent: '#f9a8d4', bgHex: '#180f12' });
+
+    // Upper Mezzanine (Level 2) Gallery Storefronts — Covers ALL Upper Edges!
+    buildCornerBoutique({ x: -8.6, y: 4.38, z: -6.8, w: 5.5, h: 3.9, title: 'SILK & CO.', sub: 'LEVEL 2 • COUTURE', wallCol: 0x252030, accent: '#c4b5fd', bgHex: '#130e1c' });
+    buildCornerBoutique({ x: -8.6, y: 4.38, z: -0.5, w: 5.8, h: 3.9, title: 'SKYLINE CINEMA', sub: 'IMAX & LOUNGE • L2', wallCol: 0x162032, accent: '#38bdf8', bgHex: '#09111f' });
+    buildCornerBoutique({ x: -8.6, y: 4.38, z: 5.8, w: 5.5, h: 3.9, title: 'AURA WELLNESS', sub: 'SPA & SALON • L2', wallCol: 0x192826, accent: '#5eead4', bgHex: '#0a1615' });
+    buildCornerBoutique({ x: 8.6, y: 4.38, z: -6.8, rotY: Math.PI, w: 5.5, h: 3.9, title: 'NORDIC HOME', sub: 'FURNITURE • L2', wallCol: 0x29241e, accent: '#fcd34d', bgHex: '#18130d' });
+    buildCornerBoutique({ x: 8.6, y: 4.38, z: -0.5, rotY: Math.PI, w: 5.8, h: 3.9, title: 'ORBIT BOOKS', sub: 'GALLERY & CAFE • L2', wallCol: 0x1c2533, accent: '#93c5fd', bgHex: '#0c1420' });
+    buildCornerBoutique({ x: 8.6, y: 4.38, z: 5.8, rotY: Math.PI, w: 5.5, h: 3.9, title: 'ZEN BISTRO', sub: 'ASIAN FUSION • L2', wallCol: 0x2b1e1c, accent: '#fb923c', bgHex: '#180f0c' });
+
+    // Front Entry Side Enclosure Walls (zero open black corner voids when looking back)
+    const sideBackWallGeo = new THREE.BoxGeometry(0.6, 9.6, 30);
+    const sideBackWallMat = new THREE.MeshStandardMaterial({ map: flutedWallPBR.map, bumpMap: flutedWallPBR.bumpMap, bumpScale: 0.03, color: 0x1b2330, roughness: 0.72 });
+    [-10.6, 10.6].forEach((wx) => {
+      const sw = new THREE.Mesh(sideBackWallGeo, sideBackWallMat);
+      sw.position.set(wx, 4.8, 2); mallGroup.add(sw);
+    });
+
+    // Mall Walkers — all firmly grounded on the concourse floor (y = 0)
+    const mallWaypoints = [
+      new THREE.Vector3(-4.2, 0, 9.5), new THREE.Vector3(-4.2, 0, -3.5),
+      new THREE.Vector3(0.0, 0, -4.4), new THREE.Vector3(4.2, 0, -3.5),
+      new THREE.Vector3(4.2, 0, 9.5), new THREE.Vector3(0.0, 0, 10.2)
+    ];
+    for (let i = 0; i < 14; i++) {
+      const idx = i % mallWaypoints.length;
+      const p = mallWaypoints[idx].clone();
+      p.x += ((i % 3) - 1) * 0.7;
+      p.y = 0;
+      createWalker('mall', mallGroup, i, p, { waypoints: mallWaypoints, waypointIdx: (idx + 1) % mallWaypoints.length, laneOffset: ((i % 3) - 1) * 0.7 });
+    }
+
+    // ==========================================
+    // BUILD ENVIRONMENT 2: PHOTOREALISTIC NIGHT STREET MARKET
+    // ==========================================
+    streetGroup.visible = false;
+    streetGroup.add(new THREE.AmbientLight(0x6d7aa8, 0.42));
+    const moonDir = new THREE.DirectionalLight(0x9fbdf5, 0.65);
+    moonDir.position.set(-8, 16, 10);
+    moonDir.castShadow = true;
+    moonDir.shadow.mapSize.set(2048, 2048);
+    streetGroup.add(moonDir);
+
+    // Twilight Gradient Sky Dome with Distant Illuminated City Skyline
+    const skyDome = new THREE.Mesh(
+      new THREE.CylinderGeometry(36, 36, 26, 40, 1, true),
+      new THREE.MeshBasicMaterial({ map: twilightSkyTex, side: THREE.BackSide, fog: false })
+    );
+    skyDome.position.set(0, 9.5, -2);
+    streetGroup.add(skyDome);
+
+    // Wet Basalt Cobblestone Road with Glossy Puddle Reflections!
+    const road = new THREE.Mesh(
+      new THREE.PlaneGeometry(10, 40),
+      new THREE.MeshStandardMaterial({
+        map: wetCobblePBR.map,
+        roughnessMap: wetCobblePBR.roughnessMap,
+        bumpMap: wetCobblePBR.bumpMap,
+        bumpScale: 0.045,
+        roughness: 0.92, // modulated by puddle roughnessMap (puddles ~0.08 mirror sheen!)
+        metalness: 0.16,
+        envMapIntensity: 1.55
+      })
+    );
+    road.rotation.x = -Math.PI / 2; road.receiveShadow = true;
+    streetGroup.add(road);
+
+    // Subtle worn painted zebra crosswalk
+    for (let sx = -3.6; sx <= 3.6; sx += 1.05) {
+      const stripe = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.54, 1.85),
+        new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.72, transparent: true, opacity: 0.62 })
+      );
+      stripe.rotation.x = -Math.PI / 2;
+      stripe.position.set(sx, 0.008, 4.8);
+      streetGroup.add(stripe);
+    }
+
+    // Elevated Granite Sidewalks + Raised Curb Stones
+    [-7.6, 7.6].forEach((sx) => {
+      const walk = new THREE.Mesh(
+        new THREE.BoxGeometry(5.6, 0.18, 40),
+        new THREE.MeshStandardMaterial({ map: flutedWallPBR.map, bumpMap: flutedWallPBR.bumpMap, bumpScale: 0.02, color: 0x3a404f, roughness: 0.78 })
+      );
+      walk.position.set(sx, 0.09, 0); walk.receiveShadow = true;
+      streetGroup.add(walk);
+      const curbX = sx < 0 ? -4.85 : 4.85;
+      const curb = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.2, 40), new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.68 }));
+      curb.position.set(curbX, 0.1, 0); streetGroup.add(curb);
+    });
+
+    // Detailed Urban Brick & Plaster Building Facades with Emissive Windows, Balconies & Neon Blade Signs
+    const facadeCache = [
+      AuraTextures.createBuildingFacadePBR(101, '#2d2930'),
+      AuraTextures.createBuildingFacadePBR(202, '#242c38'),
+      AuraTextures.createBuildingFacadePBR(303, '#332824')
+    ];
+    [-10.2, 10.2].forEach((bx) => {
+      for (let z = -12; z <= 12; z += 5.8) {
+        const fSet = facadeCache[Math.abs(Math.round(z)) % facadeCache.length];
+        const h = 6.6 + Math.abs(Math.sin(z * 0.7)) * 2.6;
+        const b = new THREE.Mesh(
+          new THREE.BoxGeometry(3.2, h, 5.4),
+          new THREE.MeshStandardMaterial({
+            map: fSet.map, emissiveMap: fSet.emissiveMap, emissive: 0xffffff, emissiveIntensity: 0.85,
+            bumpMap: fSet.bumpMap, bumpScale: 0.05, roughness: 0.82
+          })
+        );
+        b.position.set(bx, h / 2, z);
+        streetGroup.add(b);
+        // Wrought-iron balcony railing & projecting cornice
+        const faceX = bx < 0 ? bx + 1.75 : bx - 1.75;
+        const cornice = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.16, 5.45), new THREE.MeshStandardMaterial({ color: 0x1e2430, roughness: 0.7 }));
+        cornice.position.set(faceX, h - 0.1, z); streetGroup.add(cornice);
+        const balc = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.55, 2.2), new THREE.MeshStandardMaterial({ color: 0x181c24, metalness: 0.7, roughness: 0.4, wireframe: true }));
+        balc.position.set(faceX, 3.85, z); streetGroup.add(balc);
+      }
+    });
+
+    // Vintage Streetlamps with Warm Halo Sprites & Ground Light Pools + Hanging Edison Festoons
+    const bulbMat = new THREE.MeshBasicMaterial({ color: 0xffe8a6 });
+    const ironMat = new THREE.MeshStandardMaterial({ color: 0x1a202c, metalness: 0.82, roughness: 0.35 });
+    for (let z = -8; z <= 8; z += 3.2) {
+      [-5.1, 5.1].forEach((lx) => {
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.095, 4.45, 12), ironMat);
+        pole.position.set(lx, 2.22, z); pole.castShadow = true; streetGroup.add(pole);
+        const globe = new THREE.Mesh(new THREE.SphereGeometry(0.17, 14, 14), bulbMat);
+        globe.position.set(lx, 4.5, z); streetGroup.add(globe);
+        addGlowSprite(streetGroup, warmGlowTex, lx, 4.5, z, 2.4, 2.4, 0.62);
+        // Warm pool of light on wet road/curb
+        const pool = new THREE.Mesh(
+          new THREE.PlaneGeometry(4.2, 4.2),
+          new THREE.MeshBasicMaterial({ map: warmGlowTex, transparent: true, opacity: 0.14, depthWrite: false, blending: THREE.AdditiveBlending })
+        );
+        pool.rotation.x = -Math.PI / 2; pool.position.set(lx * 0.78, 0.015, z);
+        streetGroup.add(pool);
+      });
+      // Hanging Festoon Wire + Glowing Edison Bulbs
+      const curvePts = [];
+      for (let i = -4; i <= 4; i++) {
+        const fx = i * 1.25;
+        const sag = Math.cos((i / 4) * (Math.PI / 2)) * 0.45;
+        const fy = 4.4 - sag;
+        curvePts.push(new THREE.Vector3(fx, fy + 0.06, z));
+        const isWarm = i % 2 === 0;
+        const bulb = new THREE.Mesh(
+          new THREE.SphereGeometry(0.055, 8, 8),
+          new THREE.MeshBasicMaterial({ color: isWarm ? 0xffe49e : 0xbae6fd })
+        );
+        bulb.position.set(fx, fy, z);
+        streetGroup.add(bulb);
+        addGlowSprite(streetGroup, isWarm ? warmGlowTex : coolGlowTex, fx, fy, z, 0.58, 0.58, 0.45);
+      }
+      streetGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(curvePts), new THREE.LineBasicMaterial({ color: 0x1e293b })));
+      if (z === 1.6 || z === -1.6) {
+        const streetLight = new THREE.PointLight(0xffcf78, 1.5, 16);
+        streetLight.position.set(0, 4.0, z);
+        streetGroup.add(streetLight);
+      }
+    }
+
+    // Hanging Neon Blade Signs projecting from buildings for depth
+    [
+      { x: -8.1, y: 4.1, z: -4.2, col: '#22d3ee', title: 'VINYL', sub: 'LATE NIGHT' },
+      { x: 8.1, y: 4.2, z: -4.2, col: '#fb7185', title: 'RAMEN', sub: 'OPEN 2AM' }
+    ].forEach((ns) => {
+      const blade = new THREE.Mesh(
+        new THREE.BoxGeometry(0.08, 1.35, 0.8),
+        new THREE.MeshBasicMaterial({ map: createSignTexture(ns.title, ns.sub, '#0b0e17', ns.col) })
+      );
+      blade.position.set(ns.x, ns.y, ns.z); streetGroup.add(blade);
+      addGlowSprite(streetGroup, ns.col === '#22d3ee' ? coolGlowTex : pinkGlowTex, ns.x, ns.y, ns.z, 2.2, 1.8, 0.3);
+    });
+
+    // Street Stall 1 (LEFT): KALA Streetwear Drop
+    const kalaStall = new THREE.Group();
+    kalaStall.position.set(-6.4, 0.16, -0.5);
+    streetGroup.add(kalaStall);
+    obstaclesByEnv.street.push({ x: -6.4, z: -0.5, radius: 1.5 });
+    const kBase = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.9, 3.6), new THREE.MeshStandardMaterial({ map: flutedWallPBR.map, color: 0x1f2937, roughness: 0.65 }));
+    kBase.position.y = 0.45; kBase.castShadow = true; kalaStall.add(kBase);
+    const kAwning = new THREE.Mesh(
+      new THREE.BoxGeometry(2.7, 0.1, 3.85),
+      new THREE.MeshStandardMaterial({ map: AuraTextures.createAwningTexture('#0f766e', '#e2e8f0'), roughness: 0.82 })
+    );
+    kAwning.position.set(0.2, 2.55, 0); kAwning.rotation.z = -0.15; kalaStall.add(kAwning);
+    addGlowSprite(kalaStall, coolGlowTex, 0.8, 2.95, 0, 3.8, 2.2, 0.25);
+    const kSign = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 0.85), new THREE.MeshBasicMaterial({ map: createSignTexture('KALA DROP', 'STREETWEAR & HOODIES', '#08121f', '#22d3ee') }));
+    kSign.rotation.y = Math.PI / 2; kSign.position.set(1.15, 3.05, 0); kalaStall.add(kSign);
+    // Sculpted Streetwear Zip Hoodie on Wooden Display Bust (Tapered Torso + Sleeves + Collar + Zip!)
+    const hoodieGroup = new THREE.Group();
+    hoodieGroup.position.set(0.55, 1.38, 0);
+    kalaStall.add(hoodieGroup);
+    const hdMat = new THREE.MeshStandardMaterial({ color: 0x0f4c5c, roughness: 0.82, metalness: 0.02 });
+    const hdTrimMat = new THREE.MeshStandardMaterial({ color: 0x0a303a, roughness: 0.88 });
+    const hdBody = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.155, 0.54, 18), hdMat);
+    hdBody.scale.set(1.22, 1, 0.72); hdBody.castShadow = true; hoodieGroup.add(hdBody);
+    const hdShldr = new THREE.Mesh(new THREE.SphereGeometry(0.18, 16, 12), hdMat);
+    hdShldr.scale.set(1.3, 0.42, 0.72); hdShldr.position.y = 0.25; hoodieGroup.add(hdShldr);
+    const hdHem = new THREE.Mesh(new THREE.CylinderGeometry(0.158, 0.158, 0.06, 18), hdTrimMat);
+    hdHem.scale.set(1.22, 1, 0.74); hdHem.position.y = -0.28; hoodieGroup.add(hdHem);
+    [-0.25, 0.25].forEach((sx) => {
+      const slv = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.044, 0.42, 12), hdMat);
+      slv.position.set(sx, 0.06, 0.01); slv.rotation.z = sx < 0 ? 0.18 : -0.18; hoodieGroup.add(slv);
+    });
+    const hoodRing = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.045, 12, 20), hdTrimMat);
+    hoodRing.rotation.x = Math.PI / 2 - 0.22; hoodRing.position.set(0, 0.31, -0.03); hoodieGroup.add(hoodRing);
+    const hdZip = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.56, 0.016), brassMat);
+    hdZip.position.set(0, -0.02, 0.13); hoodieGroup.add(hdZip);
+    const kHit = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.68, 1.3, 14), new THREE.MeshBasicMaterial({ visible: false }));
+    kHit.position.set(0.55, 1.3, 0); kHit.userData = { hotspotKey: 'street_jacket' }; kalaStall.add(kHit);
+    interactiveByEnv.street.push(kHit);
+    anchorsByEnv.street.street_jacket = hoodieGroup;
+    registerRing('street', streetGroup, -5.85, 1.07, -0.5, 0.42, 0x22d3ee);
+
+    // Street Stall 2 (RIGHT): BYTEBAZAAR Tech & Watch Stall
+    const byteStall = new THREE.Group();
+    byteStall.position.set(6.4, 0.16, -0.5);
+    streetGroup.add(byteStall);
+    obstaclesByEnv.street.push({ x: 6.4, z: -0.5, radius: 1.5 });
+    const bBase = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.9, 3.6), new THREE.MeshStandardMaterial({ map: flutedWallPBR.map, color: 0x1e1b35, roughness: 0.6 }));
+    bBase.position.y = 0.45; bBase.castShadow = true; byteStall.add(bBase);
+    const bAwning = new THREE.Mesh(
+      new THREE.BoxGeometry(2.7, 0.1, 3.85),
+      new THREE.MeshStandardMaterial({ map: AuraTextures.createAwningTexture('#9f1239', '#f1f5f9'), roughness: 0.82 })
+    );
+    bAwning.position.set(-0.2, 2.55, 0); bAwning.rotation.z = 0.15; byteStall.add(bAwning);
+    addGlowSprite(byteStall, pinkGlowTex, -0.8, 2.95, 0, 3.8, 2.2, 0.26);
+    const bSign = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 0.85), new THREE.MeshBasicMaterial({ map: createSignTexture('BYTEBAZAAR', 'GADGETS & WEARABLES', '#1a0c18', '#fb7185') }));
+    bSign.rotation.y = -Math.PI / 2; bSign.position.set(-1.15, 3.05, 0); byteStall.add(bSign);
+    // Smartwatch Display
+    const watchGroup = new THREE.Group();
+    watchGroup.position.set(-0.55, 1.32, 0);
+    byteStall.add(watchGroup);
+    watchGroup.add(new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.03, 12, 24), new THREE.MeshStandardMaterial({ color: 0xf43f5e, metalness: 0.65 })));
+    const wFace = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.05, 20), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+    wFace.rotation.x = Math.PI / 2; wFace.position.z = 0.02; watchGroup.add(wFace);
+    const bHit = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.68, 1.3, 14), new THREE.MeshBasicMaterial({ visible: false }));
+    bHit.position.set(-0.55, 1.25, 0); bHit.userData = { hotspotKey: 'street_watch' }; byteStall.add(bHit);
+    interactiveByEnv.street.push(bHit);
+    anchorsByEnv.street.street_watch = watchGroup;
+    registerRing('street', streetGroup, 5.85, 1.07, -0.5, 0.42, 0xfb7185);
+
+    // Street Cart: CHAI & MOMOS (Walnut Wood Slats, Spoked Iron Wheels, Brass Steamer & Rising Steam!)
+    const chaiCart = new THREE.Group();
+    chaiCart.position.set(-2.4, 0, 2.2);
+    streetGroup.add(chaiCart);
+    obstaclesByEnv.street.push({ x: -2.4, z: 2.2, radius: 1.4 });
+    addContactShadow(chaiCart, 0, 0.005, 0, 1.35);
+    const cBody = new THREE.Mesh(
+      new THREE.BoxGeometry(1.74, 0.84, 0.96),
+      new THREE.MeshStandardMaterial({ map: walnutPBR.map, bumpMap: walnutPBR.bumpMap, bumpScale: 0.035, color: 0x9c5530, roughness: 0.65 })
+    );
+    cBody.position.y = 0.6; cBody.castShadow = true; chaiCart.add(cBody);
+    // Spoked vintage iron wheels
+    [-0.65, 0.65].forEach((wx) => {
+      const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.028, 10, 24), ironMat);
+      wheel.position.set(wx, 0.25, 0.46); chaiCart.add(wheel);
+      const backWheel = wheel.clone(); backWheel.position.z = -0.46; chaiCart.add(backWheel);
+    });
+    const cTop = new THREE.Mesh(new THREE.BoxGeometry(1.84, 0.06, 1.06), new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.88, roughness: 0.25 }));
+    cTop.position.y = 1.04; chaiCart.add(cTop);
+    const cBanner = new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.44, 0.08), new THREE.MeshBasicMaterial({ map: createSignTexture('CHAI & MOMOS', 'HOT STREET SNACKS', '#241108', '#fbbf24') }));
+    cBanner.position.set(0, 2.28, -0.32); chaiCart.add(cBanner);
+    [-0.82, 0.82].forEach((px) => {
+      const p = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 1.25, 10), brassMat);
+      p.position.set(px, 1.66, -0.32); chaiCart.add(p);
+    });
+    // Warm hanging bulb under Chai cart banner
+    addGlowSprite(chaiCart, warmGlowTex, 0, 2.0, 0.1, 1.4, 1.4, 0.45);
+    // Animated rising steam wisps above chai kettle!
+    for (let s = 0; s < 10; s++) {
+      const sm = new THREE.Sprite(new THREE.SpriteMaterial({ map: steamTex, transparent: true, opacity: 0.35, depthWrite: false }));
+      sm.position.set(-0.42 + (Math.random() - 0.5) * 0.08, 1.25 + (s / 10) * 0.7, 0.16);
+      sm.scale.set(0.22, 0.22, 1);
+      sm.userData = { progress: s / 10, offsetX: (Math.random() - 0.5) * 0.08, speed: 0.28 + Math.random() * 0.16 };
+      chaiCart.add(sm);
+      streetSteamParticles.push(sm);
+    }
+    // Chai Kettle & Cup
+    const chaiAnchor = new THREE.Group();
+    chaiAnchor.position.set(-0.42, 1.07, 0.16);
+    chaiCart.add(chaiAnchor);
+    const kettle = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 0.16, 16), brassMat);
+    kettle.position.y = 0.08; chaiAnchor.add(kettle);
+    const chaiHit = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.5, 14), new THREE.MeshBasicMaterial({ visible: false }));
+    chaiHit.position.y = 0.22; chaiHit.userData = { hotspotKey: 'street_chai' }; chaiAnchor.add(chaiHit);
+    interactiveByEnv.street.push(chaiHit);
+    anchorsByEnv.street.street_chai = chaiAnchor;
+    registerRing('street', streetGroup, -2.82, 1.07, 2.36, 0.2, 0xfbbf24);
+    // Street UPI QR Stand
+    const sUpiAnchor = new THREE.Group();
+    sUpiAnchor.position.set(0.45, 1.07, 0.16);
+    chaiCart.add(sUpiAnchor);
+    const sUpi = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.26, 0.08), new THREE.MeshStandardMaterial({ map: createUPITexture('CHAI CART • ₹220'), roughness: 0.25 }));
+    sUpi.position.y = 0.13; sUpi.rotation.x = -0.22; sUpiAnchor.add(sUpi);
+    const sRecHit = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.5, 14), new THREE.MeshBasicMaterial({ visible: false }));
+    sRecHit.position.y = 0.22; sRecHit.userData = { hotspotKey: 'street_receipt' }; sUpiAnchor.add(sRecHit);
+    interactiveByEnv.street.push(sRecHit);
+    anchorsByEnv.street.street_receipt = sUpiAnchor;
+    registerRing('street', streetGroup, -1.95, 1.07, 2.36, 0.2, 0x38bdf8);
+
+    // Street Directory Totem
+    const sDirGroup = new THREE.Group();
+    sDirGroup.position.set(2.55, 0, 2.2);
+    streetGroup.add(sDirGroup);
+    obstaclesByEnv.street.push({ x: 2.55, z: 2.2, radius: 0.75 });
+    const sDirBase = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.12, 0.42), steelMat);
+    sDirBase.position.y = 0.06; sDirGroup.add(sDirBase);
+    const sDirScreen = new THREE.Mesh(
+      new THREE.BoxGeometry(0.66, 1.72, 0.12),
+      new THREE.MeshStandardMaterial({
+        map: createDirectoryTexture('CHURCH STREET', 'NIGHT BAZAAR MAP', [
+          { name: 'KALA DROP', fl: 'WEST LANE', col: '#22d3ee' },
+          { name: 'BYTEBAZAAR', fl: 'EAST LANE', col: '#fb7185' },
+          { name: 'CHAI & MOMOS', fl: 'PLAZA', col: '#fbbf24' },
+          { name: 'VINYL & THRIFT', fl: 'NORTH END', col: '#a78bfa' }
+        ]),
+        roughness: 0.2
+      })
+    );
+    sDirScreen.position.y = 0.96; sDirGroup.add(sDirScreen);
+    const sDirHit = new THREE.Mesh(new THREE.BoxGeometry(0.88, 1.88, 0.45), new THREE.MeshBasicMaterial({ visible: false }));
+    sDirHit.position.y = 0.95; sDirHit.userData = { hotspotKey: 'street_directory' }; sDirGroup.add(sDirHit);
+    interactiveByEnv.street.push(sDirHit);
+    anchorsByEnv.street.street_directory = sDirScreen;
+    registerRing('street', streetGroup, 2.55, 0.01, 2.2, 0.54, 0x38bdf8);
+
+    // Street Walkers in clear lanes (avoids Chai Cart at x=-2.4 and Plaza Map at x=2.55!)
+    const streetLanes = [-4.25, -0.75, 0.85, 4.35];
+    for (let i = 0; i < 12; i++) {
+      const laneX = streetLanes[i % streetLanes.length];
+      createWalker('street', streetGroup, i, new THREE.Vector3(laneX, 0, -9.5 + (i * 2.4) % 19), {
+        isRail: true, railX: laneX, railY: 0, dirZ: i % 2 === 0 ? 1 : -1, minZ: -11, maxZ: 12
+      });
+    }
+
+    // ==========================================
+    // 3D SKY HOLOGRAM BUDGET MAP (Floating in Mid-Air / Sky!)
+    // ==========================================
+    const floorHoloGroup = new THREE.Group();
+    floorHoloGroup.position.copy(ENV_CONFIG.mall.holoPos);
+    floorHoloGroup.visible = false;
+    scene.add(floorHoloGroup);
+
+    // Translucent Floating Sky Hologram Disc Base + Double Concentric Rings
+    const holoBaseDisc = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.52, 1.46, 0.05, 48),
+      new THREE.MeshBasicMaterial({ color: 0x0c243b, transparent: true, opacity: 0.5, side: THREE.DoubleSide })
+    );
+    holoBaseDisc.position.y = -0.025;
+    floorHoloGroup.add(holoBaseDisc);
+
+    const outerHoloRing = new THREE.Mesh(
+      new THREE.RingGeometry(1.48, 1.58, 56),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
+    );
+    outerHoloRing.rotation.x = -Math.PI / 2;
+    floorHoloGroup.add(outerHoloRing);
+
+    const innerHoloRing = new THREE.Mesh(
+      new THREE.TorusGeometry(1.62, 0.02, 10, 64),
+      new THREE.MeshBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.55 })
+    );
+    innerHoloRing.rotation.x = Math.PI / 2;
+    innerHoloRing.position.y = -0.08;
+    floorHoloGroup.add(innerHoloRing);
+
+    // Soft glowing aura sprite underneath floating sky hologram
+    addGlowSprite(floorHoloGroup, coolGlowTex, 0, -0.18, 0, 4.2, 2.2, 0.35);
+
+    const floorGrid = new THREE.GridHelper(2.7, 12, 0x34d399, 0x0284c7);
+    floorGrid.material.transparent = true; floorGrid.material.opacity = 0.42;
+    floorHoloGroup.add(floorGrid);
+
+    const floorCats = [
+      { key: 'Apparel', label: 'Apparel', color: 0x34d399, hex: '#34d399', x: -0.92, z: -0.45 },
+      { key: 'Tech', label: 'Tech', color: 0xfb7185, hex: '#fb7185', x: -0.46, z: -0.45 },
+      { key: 'Dining', label: 'Dining', color: 0x38bdf8, hex: '#38bdf8', x: 0.0, z: -0.45 },
+      { key: 'Groceries', label: 'Groceries', color: 0xfbbf24, hex: '#fbbf24', x: 0.46, z: -0.45 },
+      { key: 'Transport', label: 'Transport', color: 0xa78bfa, hex: '#a78bfa', x: 0.92, z: -0.45 }
+    ];
+
+    const floorHoloBars = {};
+    const holoLabelEls = {};
+    const holoLabelsLayer = document.getElementById('holo-labels-layer');
+
+    floorCats.forEach((cfg) => {
+      const geo = new THREE.BoxGeometry(0.24, 1, 0.24);
+      geo.translate(0, 0.5, 0);
+      const mesh = new THREE.Mesh(
+        geo,
+        new THREE.MeshPhongMaterial({ color: cfg.color, emissive: cfg.color, emissiveIntensity: 0.42, transparent: true, opacity: 0.88 })
+      );
+      mesh.position.set(cfg.x, 0.01, cfg.z);
+      floorHoloGroup.add(mesh);
+      floorHoloBars[cfg.key] = mesh;
+
+      const lbl = document.createElement('div');
+      lbl.className = 'bar-label hidden';
+      lbl.innerHTML = `<div class="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-slate-950/85 border border-slate-700" style="color:${cfg.hex}">${cfg.label}<div class="mono text-[10px] text-white" data-val="${cfg.key}">₹0</div></div>`;
+      holoLabelsLayer.appendChild(lbl);
+      holoLabelEls[cfg.key] = lbl;
+    });
+
+    // Savings Ring cleanly positioned in front of bars (z = +0.72, ZERO clipping!)
+    // Savings Ring cleanly positioned in front of bars (z = +0.72, ZERO clipping!)
+    const savingsRingMesh = new THREE.Mesh(
+      new THREE.TorusGeometry(0.26, 0.042, 16, 36),
+      new THREE.MeshBasicMaterial({ color: 0x10b981 })
+    );
+    savingsRingMesh.position.set(0, 0.46, 0.72);
+    floorHoloGroup.add(savingsRingMesh);
+
+    // ==========================================
+    // CAMERA CONTROLS & MODE SWITCHING
+    // ==========================================
+    let targetCamPos = new THREE.Vector3(0, 1.72, 8.4);
+    let targetLookAt = new THREE.Vector3(0, 1.5, -1.5);
+    let currentLookAt = targetLookAt.clone();
+    camera.position.copy(targetCamPos);
+
+    let isTransitioning = false;
+    let isPointerDown = false;
+    let pointerStart = { x: 0, y: 0 };
+    let yaw = 0, pitch = 0;
+    const keysPressed = {};
+    const raycaster = new THREE.Raycaster();
+    const pointerNDC = new THREE.Vector2(0, 0);
+
+    function syncYawPitch() {
+      const dir = new THREE.Vector3().subVectors(currentLookAt, camera.position).normalize();
+      yaw = Math.atan2(-dir.x, -dir.z);
+      pitch = Math.asin(Math.max(-0.99, Math.min(0.99, dir.y)));
+    }
+    syncYawPitch();
+
+    function getActiveEnv() {
+      return state.environment === 'street' ? 'street' : 'mall';
+    }
+
+    function renderCameraPresetButtons() {
+      const bar = document.getElementById('cam-presets-bar');
+      const env = ENV_CONFIG[getActiveEnv()];
+      bar.innerHTML = '';
+      env.presets.forEach((p) => {
+        const btn = document.createElement('button');
+        const active = p.id === uiState.activePreset;
+        btn.dataset.cam = p.id;
+        btn.textContent = p.label;
+        btn.className = active
+          ? 'cam-btn px-2 py-1.5 rounded-xl text-[10.5px] font-semibold bg-cyan-500/25 text-cyan-200 border border-cyan-400/50 transition cursor-pointer whitespace-nowrap'
+          : 'cam-btn px-2 py-1.5 rounded-xl text-[10.5px] font-medium bg-slate-900/75 text-slate-300 hover:text-white border border-slate-700/70 transition cursor-pointer whitespace-nowrap';
+        btn.addEventListener('click', () => switchCameraPreset(p.id));
+        bar.appendChild(btn);
+      });
+    }
+
+    function switchCameraPreset(presetId) {
+      const envCfg = ENV_CONFIG[getActiveEnv()];
+      const p = envCfg.presets.find((x) => x.id === presetId) || envCfg.presets[0];
+      uiState.activePreset = p.id;
+      uiState.lockedItemKey = null;
+      targetCamPos.set(p.pos[0], p.pos[1], p.pos[2]);
+      targetLookAt.set(p.target[0], p.target[1], p.target[2]);
+      isTransitioning = true;
+
+      // FIX: Auto-hide Floor Map when switching away from floormap preset!
+      if (p.id === 'floormap') {
+        toggleHologram(true);
+      } else if (uiState.hologramActive) {
+        toggleHologram(false);
+      }
+
+      renderCameraPresetButtons();
+    }
+
+    // Build Floating AR Micro-Pins for active environment
+    const arPinEls = {};
+    function rebuildARPins() {
+      const layer = document.getElementById('ar-pins-layer');
+      layer.innerHTML = '';
+      Object.keys(arPinEls).forEach((k) => delete arPinEls[k]);
+      const envCfg = ENV_CONFIG[getActiveEnv()];
+      Object.values(envCfg.hotspots).forEach((h) => {
+        const evalRes = h.type !== 'projector' ? AuraStore.evaluatePurchase(state, h.price, h.category) : null;
+        const isWarn = evalRes && evalRes.requiresDoubleConfirm;
+        const btn = document.createElement('button');
+        btn.className = isWarn
+          ? 'ar-pin px-2 py-0.5 rounded-full text-[10px] font-bold mono bg-rose-950/90 text-rose-200 border border-rose-400/70 shadow-lg whitespace-nowrap'
+          : h.type === 'projector'
+            ? 'ar-pin px-2 py-0.5 rounded-full text-[10px] font-bold mono bg-sky-950/90 text-sky-200 border border-sky-400/60 shadow-lg whitespace-nowrap'
+            : 'ar-pin px-2 py-0.5 rounded-full text-[10px] font-bold mono bg-slate-950/88 text-emerald-300 border border-emerald-400/55 shadow-lg whitespace-nowrap';
+        btn.textContent = isWarn ? `⚠ ${h.pinLabel}` : h.pinLabel;
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          uiState.lockedItemKey = h.key;
+          uiState.hoveredItemKey = h.key;
+          populateSpatialCallout(h.key);
+        });
+        layer.appendChild(btn);
+        arPinEls[h.key] = btn;
+      });
+    }
+
+    function switchEnvironment(envId, syncRemote = true) {
+      const next = envId === 'street' ? 'street' : 'mall';
+      if (syncRemote) {
+        AuraStore.setEnvironment(state, next);
+      } else {
+        state.environment = next;
+      }
+
+      mallGroup.visible = next === 'mall';
+      streetGroup.visible = next === 'street';
+      scene.environment = envMaps[next];
+      renderer.toneMappingExposure = next === 'street' ? 1.04 : 0.92;
+      const cfg = ENV_CONFIG[next];
+      scene.background.setHex(cfg.bgColor);
+      scene.fog.color.setHex(cfg.fogColor);
+      scene.fog.density = cfg.fogDensity;
+      floorHoloGroup.position.copy(cfg.holoPos);
+
+      document.querySelectorAll('.env-btn').forEach((btn) => {
+        const isAct = btn.dataset.env === next;
+        btn.className = isAct
+          ? 'env-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-cyan-500/25 text-cyan-200 transition cursor-pointer whitespace-nowrap'
+          : 'env-btn px-2.5 py-1 rounded-lg text-[11px] font-medium text-slate-400 hover:text-white transition cursor-pointer whitespace-nowrap';
+      });
+
+      const meta = AuraStore.ENVIRONMENTS[next];
+      document.getElementById('hud-location-title').textContent = meta.location.toUpperCase();
+      document.getElementById('hud-geofence-label').textContent = `Geo-Fence: ${meta.geofence}`;
+      document.getElementById('hud-allowance-label').textContent = meta.allowanceLabel;
+      document.getElementById('ledger-crowd-label').textContent = cfg.crowdLabel;
+
+      uiState.lockedItemKey = null;
+      uiState.hoveredItemKey = null;
+      rebuildARPins();
+      switchCameraPreset('overview');
+      showToast(`Switched to ${meta.label} Mode`);
+    }
+
+    // Pointer & Keyboard Handlers
+    renderer.domElement.addEventListener('pointerdown', (e) => {
+      isPointerDown = true;
+      pointerStart.x = e.clientX;
+      pointerStart.y = e.clientY;
+    });
+
+    window.addEventListener('pointermove', (e) => {
+      pointerNDC.x = (e.clientX / window.innerWidth) * 2 - 1;
+      pointerNDC.y = -(e.clientY / window.innerHeight) * 2 + 1;
+      if (!isPointerDown) return;
+      const dx = e.clientX - pointerStart.x;
+      const dy = e.clientY - pointerStart.y;
+      if (Math.abs(dx) > 3 || Math.abs(dy) > 3) {
+        isTransitioning = false;
+        yaw -= dx * 0.0032;
+        pitch = Math.max(-0.8, Math.min(0.8, pitch - dy * 0.0032));
+        pointerStart.x = e.clientX;
+        pointerStart.y = e.clientY;
+        const fwd = new THREE.Vector3(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
+        currentLookAt.copy(camera.position).add(fwd);
+      }
+    });
+
+    window.addEventListener('pointerup', (e) => {
+      const moved = Math.hypot(e.clientX - pointerStart.x, e.clientY - pointerStart.y);
+      isPointerDown = false;
+      if (moved < 6 && e.target === renderer.domElement) {
+        if (uiState.hoveredItemKey) {
+          uiState.lockedItemKey = uiState.hoveredItemKey;
+          triggerHotspotAction(uiState.hoveredItemKey);
+        } else {
+          uiState.lockedItemKey = null;
+        }
+      }
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
+      keysPressed[e.code] = true;
+      const presets = ENV_CONFIG[getActiveEnv()].presets;
+      const num = parseInt(e.key, 10);
+      if (num >= 1 && num <= presets.length) switchCameraPreset(presets[num - 1].id);
+      if (e.key.toLowerCase() === 'm') switchEnvironment(getActiveEnv() === 'mall' ? 'street' : 'mall');
+    });
+    window.addEventListener('keyup', (e) => { keysPressed[e.code] = false; });
+
+    // ==========================================
+    // SPATIAL RAYCASTING, PINS & LEADER LINE
+    // ==========================================
+    const gazeReticleEl = document.getElementById('gaze-reticle');
+    const spatialCalloutEl = document.getElementById('spatial-callout');
+    const leaderLineEl = document.getElementById('ar-leader-line');
+    const leaderDotEl = document.getElementById('ar-leader-dot');
+
+    function projectWorldToScreen(obj, offsetY = 0) {
+      const v = new THREE.Vector3();
+      obj.getWorldPosition(v);
+      v.y += offsetY;
+      v.project(camera);
+      return {
+        x: (v.x * 0.5 + 0.5) * window.innerWidth,
+        y: (-v.y * 0.5 + 0.5) * window.innerHeight,
+        inFront: v.z < 1 && v.x > -0.9 && v.x < 0.9 && v.y > -0.92 && v.y < 0.92
+      };
+    }
+
+    function updateSpatialOverlays() {
+      const env = getActiveEnv();
+      const envCfg = ENV_CONFIG[env];
+      const anchors = anchorsByEnv[env];
+
+      if (!uiState.lensEnabled) {
+        spatialCalloutEl.classList.add('hidden-tag');
+        gazeReticleEl.classList.remove('active-target', 'warn-target');
+        leaderLineEl.setAttribute('opacity', '0');
+        leaderDotEl.setAttribute('opacity', '0');
+        Object.values(arPinEls).forEach((el) => el.classList.add('pin-hidden'));
+        Object.values(holoLabelEls).forEach((el) => el.classList.add('hidden'));
+        return;
+      }
+
+      // Update floating AR micro-pins
+      Object.values(envCfg.hotspots).forEach((h) => {
+        const pin = arPinEls[h.key];
+        const anc = anchors[h.key];
+        if (!pin || !anc) return;
+        const scr = projectWorldToScreen(anc, h.offsetY * 0.72);
+        const hiddenByCard = uiState.hoveredItemKey === h.key || uiState.lockedItemKey === h.key;
+        if (!scr.inFront || hiddenByCard || scr.y < 68 || scr.y > window.innerHeight - 62) {
+          pin.classList.add('pin-hidden');
+        } else {
+          pin.classList.remove('pin-hidden');
+          pin.style.left = `${scr.x}px`;
+          pin.style.top = `${scr.y}px`;
+        }
+      });
+
+      // Update 3D floor bar floating labels
+      if (uiState.hologramActive) {
+        const dayVals = AuraStore.getTotalsForDay(state, state.currentDay);
+        floorCats.forEach((cfg) => {
+          const bar = floorHoloBars[cfg.key];
+          const lbl = holoLabelEls[cfg.key];
+          const scr = projectWorldToScreen(bar, bar.scale.y + 0.14);
+          if (scr.inFront) {
+            lbl.classList.remove('hidden');
+            lbl.style.left = `${scr.x}px`;
+            lbl.style.top = `${scr.y}px`;
+            lbl.querySelector('[data-val]').textContent = AuraStore.formatINR(dayVals[cfg.key]);
+          } else {
+            lbl.classList.add('hidden');
+          }
+        });
+      } else {
+        Object.values(holoLabelEls).forEach((el) => el.classList.add('hidden'));
+      }
+
+      // Raycast hover
+      raycaster.setFromCamera(pointerNDC, camera);
+      const hits = raycaster.intersectObjects(interactiveByEnv[env], false);
+      const rayKey = hits.length > 0 ? hits[0].object.userData.hotspotKey : null;
+      const activeKey = uiState.lockedItemKey || rayKey;
+
+      if (activeKey && envCfg.hotspots[activeKey]) {
+        if (uiState.hoveredItemKey !== activeKey) {
+          uiState.hoveredItemKey = activeKey;
+          populateSpatialCallout(activeKey);
+        }
+        const info = envCfg.hotspots[activeKey];
+        const isWarn = info.type !== 'projector' && AuraStore.evaluatePurchase(state, info.price, info.category).requiresDoubleConfirm;
+        gazeReticleEl.classList.add('active-target');
+        gazeReticleEl.classList.toggle('warn-target', isWarn);
+        spatialCalloutEl.classList.remove('hidden-tag');
+        if (!isPointerDown) document.body.style.cursor = 'pointer';
+
+        // Project anchor & draw SVG leader line
+        const anc = anchors[activeKey];
+        if (anc) {
+          const scr = projectWorldToScreen(anc, info.offsetY * 0.45);
+          const cardX = Math.max(170, Math.min(window.innerWidth - 170, scr.x));
+          const cardY = Math.max(230, Math.min(window.innerHeight - 88, scr.y - 38));
+          spatialCalloutEl.style.left = `${cardX}px`;
+          spatialCalloutEl.style.top = `${cardY}px`;
+          const color = isWarn ? '#fb7185' : info.type === 'projector' ? '#38bdf8' : '#34d399';
+          leaderLineEl.setAttribute('x1', scr.x);
+          leaderLineEl.setAttribute('y1', scr.y);
+          leaderLineEl.setAttribute('x2', cardX);
+          leaderLineEl.setAttribute('y2', cardY);
+          leaderLineEl.setAttribute('stroke', color);
+          leaderLineEl.setAttribute('opacity', scr.inFront ? '0.8' : '0');
+          leaderDotEl.setAttribute('cx', scr.x);
+          leaderDotEl.setAttribute('cy', scr.y);
+          leaderDotEl.setAttribute('fill', color);
+          leaderDotEl.setAttribute('opacity', scr.inFront ? '1' : '0');
+        }
+      } else {
+        uiState.hoveredItemKey = null;
+        gazeReticleEl.classList.remove('active-target', 'warn-target');
+        spatialCalloutEl.classList.add('hidden-tag');
+        leaderLineEl.setAttribute('opacity', '0');
+        leaderDotEl.setAttribute('opacity', '0');
+        if (!isPointerDown) document.body.style.cursor = 'grab';
+      }
+    }
+
+    function populateSpatialCallout(key) {
+      const info = ENV_CONFIG[getActiveEnv()].hotspots[key];
+      if (!info) return;
+      const card = document.getElementById('callout-card-inner');
+      const badge = document.getElementById('callout-badge');
+      const priceEl = document.getElementById('callout-price');
+      const wishBtn = document.getElementById('callout-wishlist-btn');
+      const actionBtn = document.getElementById('callout-action-btn');
+
+      document.getElementById('callout-title').textContent = info.title;
+      document.getElementById('callout-action-text').textContent = info.actionText;
+
+      if (info.type === 'projector') {
+        card.className = 'ar-glass rounded-2xl p-3 w-72 sm:w-80 text-left relative';
+        badge.className = 'inline-block text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-400/35 mb-1';
+        badge.textContent = info.badge;
+        priceEl.className = 'mono text-base font-bold text-sky-300';
+        priceEl.textContent = uiState.hologramActive ? 'LIVE' : '3D MAP';
+        document.getElementById('callout-impact').textContent = 'Sky Projection';
+        document.getElementById('callout-friction-label').textContent = 'Projection Mode';
+        document.getElementById('callout-friction-value').textContent = '30-Day Weighted';
+        document.getElementById('callout-desc').textContent = 'Projects 5 category spend towers & savings ring floating in mid-air/sky.';
+        actionBtn.className = 'flex-1 py-1.5 px-2.5 rounded-xl bg-gradient-to-r from-sky-500 to-cyan-400 text-slate-950 font-bold text-xs cursor-pointer';
+        wishBtn.classList.add('hidden');
+        return;
+      }
+
+      wishBtn.classList.remove('hidden');
+      const ev = AuraStore.evaluatePurchase(state, info.price, info.category);
+      const pct = ((info.price / state.mallAllowance) * 100).toFixed(1);
+      priceEl.textContent = AuraStore.formatINR(info.price);
+      document.getElementById('callout-impact').textContent = `-${pct}% of cap`;
+
+      if (ev.requiresDoubleConfirm) {
+        card.className = 'ar-glass-danger rounded-2xl p-3 w-72 sm:w-80 text-left relative';
+        badge.className = 'inline-block text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-rose-500/25 text-rose-200 border border-rose-400/50 mb-1';
+        badge.textContent = `⚠ DOUBLE-CONFIRM GUARD • ${info.category.toUpperCase()}`;
+        priceEl.className = 'mono text-base font-bold text-rose-300';
+        const over = Math.max(ev.allowanceOverage, ev.categoryOverage);
+        document.getElementById('callout-friction-label').textContent = 'Crosses Cap By';
+        document.getElementById('callout-friction-value').textContent = `+${AuraStore.formatINR(over)} (${ev.workHours}h)`;
+        document.getElementById('callout-desc').textContent =
+          `Cat. cap left: ${AuraStore.formatINR(Math.max(0, ev.categoryRemaining))} • Allowance left: ${AuraStore.formatINR(Math.max(0, ev.allowanceRemaining))}. 2-step confirm required.`;
+        actionBtn.className = 'flex-1 py-1.5 px-2.5 rounded-xl bg-gradient-to-r from-rose-500 to-amber-500 text-slate-950 font-bold text-xs cursor-pointer';
+      } else {
+        card.className = 'ar-glass rounded-2xl p-3 w-72 sm:w-80 text-left relative';
+        badge.className = 'inline-block text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-400/30 mb-1';
+        badge.textContent = info.badge;
+        priceEl.className = 'mono text-base font-bold text-emerald-300';
+        document.getElementById('callout-friction-label').textContent = 'Work-Time Friction';
+        document.getElementById('callout-friction-value').textContent = `${ev.workHours} hrs`;
+        const afterRem = Math.max(0, ev.allowanceRemaining - info.price);
+        document.getElementById('callout-desc').textContent =
+          `Leaves ${AuraStore.formatINR(afterRem)} in allowance (${AuraStore.formatINR(Math.max(0, ev.categoryRemaining - info.price))} in ${info.category}).`;
+        actionBtn.className = 'flex-1 py-1.5 px-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-emerald-500 text-slate-950 font-bold text-xs cursor-pointer';
+      }
+    }
+
+    function triggerHotspotAction(key) {
+      const info = ENV_CONFIG[getActiveEnv()].hotspots[key];
+      if (!info) return;
+      if (info.type === 'projector') {
+        toggleHologram(!uiState.hologramActive);
+        return;
+      }
+      attemptPurchase({
+        name: info.type === 'receipt' ? `${info.title} (Receipt)` : info.title,
+        amount: info.price,
+        category: info.category,
+        source: getActiveEnv(),
+        isReceipt: info.type === 'receipt'
+      });
+    }
+
+    // ==========================================
+    // PURCHASE FLOW WITH MANDATORY DOUBLE-CONFIRM GUARD
+    // ==========================================
+    function attemptPurchase(purchase) {
+      const ev = AuraStore.evaluatePurchase(state, purchase.amount, purchase.category);
+      if (ev.requiresDoubleConfirm) {
+        openDoubleConfirmModal(purchase, ev);
+        return;
+      }
+      finalizePurchase(purchase);
+    }
+
+    function finalizePurchase(purchase) {
+      if (purchase.isReceipt) animateReceiptToWallet(purchase.amount);
+      AuraStore.addTransaction(state, purchase);
+      if (purchase.wishlistId) {
+        AuraStore.removeWishlistItem(state, purchase.wishlistId);
+      }
+      refreshAllUI();
+      showToast(`Logged ${AuraStore.formatINR(purchase.amount)} — ${purchase.name} (pending bank sync)`);
+    }
+
+    function openDoubleConfirmModal(purchase, ev) {
+      uiState.pendingPurchase = { purchase, ev };
+      const modal = document.getElementById('double-confirm-modal');
+      const card = document.getElementById('double-confirm-card');
+      document.getElementById('dc-step-1').classList.remove('hidden');
+      document.getElementById('dc-step-2').classList.add('hidden');
+      document.getElementById('dc-step-pill').textContent = 'Step 1 of 2 • Budget Warning';
+      document.getElementById('dc-item-title').textContent = purchase.name;
+      const reasonParts = [];
+      if (ev.crossesAllowance) reasonParts.push(`crosses your session allowance by ${AuraStore.formatINR(ev.allowanceOverage)}`);
+      if (ev.crossesCategoryCap) reasonParts.push(`crosses your ${purchase.category} cap by ${AuraStore.formatINR(ev.categoryOverage)}`);
+      document.getElementById('dc-reason-summary').textContent = `This purchase ${reasonParts.join(' and ')}.`;
+      document.getElementById('dc-amount').textContent = AuraStore.formatINR(ev.amount);
+      document.getElementById('dc-allowance-rem').textContent = AuraStore.formatINR(Math.max(0, ev.allowanceRemaining));
+      document.getElementById('dc-cat-rem').textContent = AuraStore.formatINR(Math.max(0, ev.categoryRemaining));
+      document.getElementById('dc-overage').textContent = `+${AuraStore.formatINR(Math.max(ev.allowanceOverage, ev.categoryOverage))}`;
+      document.getElementById('dc-friction').textContent = `${ev.workHours} hrs • ${AuraStore.formatINR(ev.emi3Month)}/mo EMI`;
+      document.getElementById('dc-ack-checkbox').checked = false;
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      card.classList.remove('shake-warn');
+      void card.offsetWidth;
+      card.classList.add('shake-warn');
+    }
+
+    function closeDoubleConfirmModal() {
+      clearInterval(uiState.dcCooldownTimer);
+      uiState.pendingPurchase = null;
+      const modal = document.getElementById('double-confirm-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function updateStep2ConfirmState() {
+      const ack = document.getElementById('dc-ack-checkbox').checked;
+      const btn = document.getElementById('dc-final-confirm-btn');
+      if (uiState.dcCooldownRemaining > 0) {
+        btn.disabled = true;
+        btn.className = 'py-2.5 rounded-xl bg-rose-600/40 text-rose-200/60 font-bold text-xs cursor-not-allowed';
+        btn.textContent = `Confirm Spend (${uiState.dcCooldownRemaining}s)`;
+      } else if (!ack) {
+        btn.disabled = true;
+        btn.className = 'py-2.5 rounded-xl bg-rose-600/40 text-rose-200/60 font-bold text-xs cursor-not-allowed';
+        btn.textContent = 'Check box to confirm';
+      } else {
+        btn.disabled = false;
+        btn.className = 'py-2.5 rounded-xl bg-rose-500 hover:bg-rose-400 text-white font-bold text-xs cursor-pointer shadow-lg shadow-rose-500/30';
+        btn.textContent = 'Yes, Spend Anyway';
+      }
+    }
+
+    document.getElementById('dc-to-step2-btn').addEventListener('click', () => {
+      if (!uiState.pendingPurchase) return;
+      document.getElementById('dc-step-1').classList.add('hidden');
+      document.getElementById('dc-step-2').classList.remove('hidden');
+      document.getElementById('dc-step-pill').textContent = 'Step 2 of 2 • Final Confirmation';
+      document.getElementById('dc-step2-amt').textContent = AuraStore.formatINR(uiState.pendingPurchase.purchase.amount);
+      document.getElementById('dc-step2-name').textContent = uiState.pendingPurchase.purchase.name;
+      uiState.dcCooldownRemaining = 2;
+      updateStep2ConfirmState();
+      clearInterval(uiState.dcCooldownTimer);
+      uiState.dcCooldownTimer = setInterval(() => {
+        uiState.dcCooldownRemaining -= 1;
+        if (uiState.dcCooldownRemaining <= 0) clearInterval(uiState.dcCooldownTimer);
+        updateStep2ConfirmState();
+      }, 1000);
+    });
+
+    document.getElementById('dc-ack-checkbox').addEventListener('change', updateStep2ConfirmState);
+    document.getElementById('dc-back-btn').addEventListener('click', () => {
+      clearInterval(uiState.dcCooldownTimer);
+      document.getElementById('dc-step-2').classList.add('hidden');
+      document.getElementById('dc-step-1').classList.remove('hidden');
+      document.getElementById('dc-step-pill').textContent = 'Step 1 of 2 • Budget Warning';
+    });
+    document.getElementById('dc-hold-btn').addEventListener('click', () => {
+      if (!uiState.pendingPurchase) return;
+      const p = uiState.pendingPurchase.purchase;
+      AuraStore.addWishlistItem(state, { title: p.name, price: p.amount, category: p.category, source: p.source });
+      closeDoubleConfirmModal();
+      refreshAllUI();
+      showToast(`Saved "${p.name}" to 24h Impulse Hold`);
+    });
+    document.getElementById('dc-final-confirm-btn').addEventListener('click', () => {
+      if (!uiState.pendingPurchase) return;
+      const p = uiState.pendingPurchase.purchase;
+      closeDoubleConfirmModal();
+      finalizePurchase(p);
+    });
+    ['dc-cancel-x', 'dc-abort-1'].forEach((id) => {
+      document.getElementById(id).addEventListener('click', closeDoubleConfirmModal);
+    });
+
+    function animateReceiptToWallet(amt) {
+      const flyer = document.createElement('div');
+      flyer.className = 'flying-receipt ar-glass-emerald rounded-xl px-3 py-2 text-xs mono text-emerald-300 font-bold shadow-2xl';
+      flyer.textContent = `🧾 ${AuraStore.formatINR(amt)} • FOLDING TO WALLET`;
+      document.body.appendChild(flyer);
+      setTimeout(() => flyer.remove(), 920);
+    }
+
+    // ==========================================
+    // HUD, BANK SYNC & WISHLIST UPDATES
+    // ==========================================
+    function closeSidePanels(except) {
+      if (except !== 'bank') { uiState.bankOpen = false; document.getElementById('bank-panel').classList.add('hidden'); }
+      if (except !== 'wishlist') { uiState.wishlistOpen = false; document.getElementById('wishlist-panel').classList.add('hidden'); }
+      if (except !== 'hologram' && uiState.hologramActive) { toggleHologram(false); }
+    }
+
+    function toggleHologram(active) {
+      uiState.hologramActive = active;
+      floorHoloGroup.visible = active;
+      const panel = document.getElementById('hologram-hud-panel');
+      if (active) {
+        closeSidePanels('hologram');
+        panel.classList.remove('hidden');
+        updateHologramVisuals();
+      } else {
+        panel.classList.add('hidden');
+        Object.values(holoLabelEls).forEach((el) => el.classList.add('hidden'));
+      }
+    }
+
+    function updateHologramVisuals() {
+      const vals = AuraStore.getTotalsForDay(state, state.currentDay);
+      document.getElementById('scrubber-day-label').textContent = `Day ${state.currentDay} / 30`;
+      document.getElementById('holo-apparel-val').textContent = AuraStore.formatINR(vals.Apparel);
+      document.getElementById('holo-tech-val').textContent = AuraStore.formatINR(vals.Tech);
+      document.getElementById('holo-dining-val').textContent = AuraStore.formatINR(vals.Dining);
+      document.getElementById('holo-groceries-val').textContent = AuraStore.formatINR(vals.Groceries);
+      document.getElementById('holo-transport-val').textContent = AuraStore.formatINR(vals.Transport);
+
+      const maxRef = 16000;
+      Object.keys(floorHoloBars).forEach((k) => {
+        floorHoloBars[k].scale.y = Math.max(0.14, Math.min(1.45, (vals[k] / maxRef) * 1.25));
+      });
+      const total = Object.values(vals).reduce((a, b) => a + b, 0);
+      const saved = Math.max(0, state.monthlyIncome - total);
+      const pct = Math.max(5, Math.min(100, Math.round((saved / state.savingsGoal) * 100)));
+      document.getElementById('holo-savings-pct').textContent = `${pct}% (${AuraStore.formatINR(saved)})`;
+      savingsRingMesh.material.color.setHex(pct >= 60 ? 0x10b981 : pct >= 35 ? 0xfbbf24 : 0xfb7185);
+    }
+
+    function renderWishlist() {
+      const box = document.getElementById('wishlist-items');
+      if (!state.wishlist.length) {
+        box.innerHTML = `<div class="text-center text-xs text-slate-400 py-5 bg-slate-950/50 rounded-xl border border-slate-800">No items in 24h Cool-off Hold yet.<br/>Tap "24h Hold" on any item to pause.</div>`;
+        return;
+      }
+      box.innerHTML = '';
+      state.wishlist.forEach((item) => {
+        const hrsLeft = Math.max(1, Math.ceil((item.expiresAt - Date.now()) / 3600000));
+        const row = document.createElement('div');
+        row.className = 'bg-slate-950/75 border border-amber-500/25 rounded-xl p-2.5 text-xs';
+        row.innerHTML = `
+          <div class="flex justify-between gap-2 mb-1">
+            <div class="font-semibold text-white truncate">${item.title}</div>
+            <div class="mono font-bold text-amber-300 shrink-0">${AuraStore.formatINR(item.price)}</div>
+          </div>
+          <div class="text-[10px] text-slate-400 mb-2">${item.category} • ${hrsLeft}h hold left</div>
+          <div class="flex gap-1.5">
+            <button data-buy="${item.id}" class="flex-1 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-300 border border-emerald-400/35 font-semibold text-[11px] cursor-pointer">Buy Now</button>
+            <button data-del="${item.id}" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-rose-950/60 text-slate-300 hover:text-rose-300 text-[11px] cursor-pointer">Remove</button>
+          </div>
+        `;
+        row.querySelector('[data-buy]').addEventListener('click', () => {
+          attemptPurchase({ name: item.title, amount: item.price, category: item.category, source: item.source, wishlistId: item.id });
+        });
+        row.querySelector('[data-del]').addEventListener('click', () => {
+          AuraStore.removeWishlistItem(state, item.id);
+          refreshAllUI();
+        });
+        box.appendChild(row);
+      });
+    }
+
+    function updateBankUI() {
+      document.getElementById('bank-account-name').textContent = `${state.bank.bankName.replace(' (Simulated Feed)', '')} ${state.bank.accountMask}`;
+      document.getElementById('bank-synced-balance').textContent = AuraStore.formatINR(state.bank.syncedAccountBalance);
+      document.getElementById('bank-pending-amt').textContent = AuraStore.formatINR(AuraStore.getPendingSpend(state));
+      document.getElementById('bank-last-sync').textContent = AuraStore.formatRelativeTime(state.bank.lastSyncedAt);
+      const msLeft = state.bank.nextSyncAt ? state.bank.nextSyncAt - Date.now() : null;
+      const cd = AuraStore.formatCountdown(msLeft);
+      document.getElementById('hud-bank-countdown').textContent = cd;
+      document.getElementById('bank-panel-countdown').textContent = cd;
+
+      document.querySelectorAll('.interval-btn').forEach((btn) => {
+        const active = Number(btn.dataset.interval) === Number(state.bank.intervalHours);
+        btn.className = active
+          ? 'interval-btn py-1.5 rounded-lg text-[11px] font-semibold bg-sky-500/25 text-sky-200 border border-sky-400/50 cursor-pointer'
+          : 'interval-btn py-1.5 rounded-lg text-[11px] font-medium bg-slate-900 text-slate-300 border border-slate-700 cursor-pointer';
+      });
+    }
+
+    function refreshAllUI() {
+      const spent = AuraStore.getSessionSpend(state);
+      const rem = Math.max(0, state.mallAllowance - spent);
+      const pctRem = Math.max(0, Math.min(100, (rem / state.mallAllowance) * 100));
+
+      document.getElementById('hud-budget-text').textContent = `${AuraStore.formatINR(rem)} / ${AuraStore.formatINR(state.mallAllowance)} left`;
+      const bar = document.getElementById('hud-budget-bar');
+      bar.style.width = `${pctRem}%`;
+      bar.className = pctRem < 20
+        ? 'h-full rounded-full bg-gradient-to-r from-rose-500 to-amber-400 transition-all duration-500'
+        : pctRem < 45
+          ? 'h-full rounded-full bg-gradient-to-r from-amber-400 to-yellow-300 transition-all duration-500'
+          : 'h-full rounded-full bg-gradient-to-r from-emerald-400 via-cyan-400 to-sky-400 transition-all duration-500';
+
+      document.getElementById('hud-spent-today').textContent = AuraStore.formatINR(spent);
+      document.getElementById('hud-tx-count').textContent = `${state.transactions.length}`;
+      document.getElementById('hud-wishlist-count').textContent = `${state.wishlist.length}`;
+
+      const pendingCount = state.transactions.filter((t) => t.syncStatus === 'pending').length;
+      document.getElementById('ledger-pending-summary').textContent = `${pendingCount} pending bank sync`;
+
+      const listEl = document.getElementById('ledger-list');
+      listEl.innerHTML = '';
+      state.transactions.slice(0, 10).forEach((tx) => {
+        const li = document.createElement('li');
+        li.className = 'flex items-center justify-between bg-slate-900/75 px-2.5 py-1.5 rounded-xl border border-slate-800';
+        const statusBadge = tx.syncStatus === 'pending'
+          ? '<span class="text-[9px] text-amber-300 ml-1">pending</span>'
+          : tx.source === 'bank'
+            ? '<span class="text-[9px] text-sky-300 ml-1">bank</span>'
+            : '';
+        li.innerHTML = `
+          <div class="truncate pr-2">
+            <div class="text-slate-200 font-medium truncate text-[11px]">${tx.name}</div>
+            <div class="text-[10px] text-slate-400">${tx.category} • ${tx.time}${statusBadge}</div>
+          </div>
+          <span class="mono font-semibold text-[11px] ${tx.amount < 0 ? 'text-sky-300' : 'text-emerald-300'} shrink-0">${tx.amount < 0 ? '+' : '-'}${AuraStore.formatINR(Math.abs(tx.amount))}</span>
+        `;
+        listEl.appendChild(li);
+      });
+
+      renderWishlist();
+      updateBankUI();
+      updateHologramVisuals();
+      rebuildARPins();
+      if (uiState.hoveredItemKey) populateSpatialCallout(uiState.hoveredItemKey);
+    }
+
+    let toastTimer = null;
+    function showToast(msg, isWarn = false) {
+      const b = document.getElementById('toast-banner');
+      document.getElementById('toast-inner').className = isWarn
+        ? 'ar-glass-danger px-4 py-2 rounded-full flex items-center gap-2 text-xs font-medium text-rose-100 shadow-xl'
+        : 'ar-glass-emerald px-4 py-2 rounded-full flex items-center gap-2 text-xs font-medium text-white shadow-xl';
+      document.getElementById('toast-dot').className = isWarn ? 'w-2 h-2 rounded-full bg-rose-400' : 'w-2 h-2 rounded-full bg-emerald-400';
+      document.getElementById('toast-message').textContent = msg;
+      b.classList.remove('opacity-0', '-translate-y-2');
+      b.classList.add('opacity-100', 'translate-y-0');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        b.classList.add('opacity-0', '-translate-y-2');
+        b.classList.remove('opacity-100', 'translate-y-0');
+      }, 2800);
+    }
+
+    // Periodic 1s ticker for bank sync countdown & auto-refresh trigger
+    setInterval(() => {
+      if (state.bank.nextSyncAt && Date.now() >= state.bank.nextSyncAt) {
+        const res = AuraStore.performBankSync(state, { injectExternal: true });
+        refreshAllUI();
+        showToast(`Auto Bank Sync complete: ${res.settledCount} settled${res.pulledTx ? ` + ${res.pulledTx.name}` : ''}`);
+      } else {
+        updateBankUI();
+      }
+    }, 1000);
+
+    // Sync across tabs (when user updates state from mobile.html!)
+    window.addEventListener('storage', (e) => {
+      if (e.key === AuraStore.STORAGE_KEY) {
+        state = AuraStore.loadState();
+        refreshAllUI();
+      }
+    });
+
+    // ==========================================
+    // UI BUTTON LISTENERS
+    // ==========================================
+    document.querySelectorAll('.env-btn').forEach((btn) => {
+      btn.addEventListener('click', () => switchEnvironment(btn.dataset.env));
+    });
+    document.getElementById('callout-action-btn').addEventListener('click', () => {
+      if (uiState.hoveredItemKey) triggerHotspotAction(uiState.hoveredItemKey);
+    });
+    document.getElementById('callout-wishlist-btn').addEventListener('click', () => {
+      if (!uiState.hoveredItemKey) return;
+      const info = ENV_CONFIG[getActiveEnv()].hotspots[uiState.hoveredItemKey];
+      if (!info || info.type === 'projector') return;
+      AuraStore.addWishlistItem(state, { title: info.title, price: info.price, category: info.category, source: getActiveEnv() });
+      refreshAllUI();
+      showToast(`Added "${info.title}" to 24h Hold`);
+    });
+    document.getElementById('callout-close-btn').addEventListener('click', () => {
+      uiState.lockedItemKey = null;
+      uiState.hoveredItemKey = null;
+      spatialCalloutEl.classList.add('hidden-tag');
+    });
+
+    document.getElementById('toggle-ledger-btn').addEventListener('click', () => {
+      uiState.ledgerOpen = !uiState.ledgerOpen;
+      document.getElementById('activity-log-box').classList.toggle('hidden', !uiState.ledgerOpen);
+    });
+    document.getElementById('close-ledger-btn').addEventListener('click', () => {
+      uiState.ledgerOpen = false;
+      document.getElementById('activity-log-box').classList.add('hidden');
+    });
+
+    document.getElementById('open-bank-btn').addEventListener('click', () => {
+      uiState.bankOpen = !uiState.bankOpen;
+      if (uiState.bankOpen) closeSidePanels('bank');
+      document.getElementById('bank-panel').classList.toggle('hidden', !uiState.bankOpen);
+      updateBankUI();
+    });
+    document.getElementById('close-bank-btn').addEventListener('click', () => {
+      uiState.bankOpen = false;
+      document.getElementById('bank-panel').classList.add('hidden');
+    });
+    document.querySelectorAll('.interval-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        AuraStore.setBankInterval(state, btn.dataset.interval);
+        updateBankUI();
+        showToast(state.bank.intervalHours > 0 ? `Bank auto-refresh set to every ${state.bank.intervalHours}h` : 'Bank sync set to Manual');
+      });
+    });
+    document.getElementById('sync-bank-now-btn').addEventListener('click', () => {
+      const res = AuraStore.performBankSync(state, { injectExternal: true });
+      refreshAllUI();
+      showToast(`Bank synced: ${res.settledCount} settled${res.pulledTx ? ` • Pulled ${res.pulledTx.name}` : ''}`);
+    });
+
+    document.getElementById('open-wishlist-btn').addEventListener('click', () => {
+      uiState.wishlistOpen = !uiState.wishlistOpen;
+      if (uiState.wishlistOpen) closeSidePanels('wishlist');
+      document.getElementById('wishlist-panel').classList.toggle('hidden', !uiState.wishlistOpen);
+      renderWishlist();
+    });
+    document.getElementById('close-wishlist-btn').addEventListener('click', () => {
+      uiState.wishlistOpen = false;
+      document.getElementById('wishlist-panel').classList.add('hidden');
+    });
+
+    document.getElementById('close-hologram-btn').addEventListener('click', () => toggleHologram(false));
+    document.getElementById('day-scrubber').addEventListener('input', (e) => {
+      const d = parseInt(e.target.value, 10);
+      AuraStore.setDay(state, d);
+      updateHologramVisuals();
+    });
+
+    document.getElementById('toggle-lens-btn').addEventListener('click', () => {
+      uiState.lensEnabled = !uiState.lensEnabled;
+      document.getElementById('ar-lens-frame').classList.toggle('lens-off', !uiState.lensEnabled);
+      document.getElementById('lens-status-dot').className = uiState.lensEnabled ? 'w-1.5 h-1.5 rounded-full bg-emerald-400' : 'w-1.5 h-1.5 rounded-full bg-slate-500';
+      document.getElementById('lens-btn-label').textContent = uiState.lensEnabled ? 'AR ON' : 'AR OFF';
+    });
+
+    const customModal = document.getElementById('custom-expense-modal');
+    document.getElementById('open-custom-btn').addEventListener('click', () => {
+      customModal.classList.remove('hidden'); customModal.classList.add('flex');
+    });
+    document.getElementById('close-modal-btn').addEventListener('click', () => {
+      customModal.classList.add('hidden'); customModal.classList.remove('flex');
+    });
+    document.getElementById('submit-custom-expense').addEventListener('click', () => {
+      const name = document.getElementById('custom-item-name').value.trim() || 'Manual Purchase';
+      const amount = parseFloat(document.getElementById('custom-item-amount').value);
+      const category = document.getElementById('custom-item-category').value;
+      if (!amount || amount <= 0) { showToast('Enter a valid amount in ₹', true); return; }
+      customModal.classList.add('hidden'); customModal.classList.remove('flex');
+      document.getElementById('custom-item-name').value = '';
+      document.getElementById('custom-item-amount').value = '';
+      attemptPurchase({ name, amount, category, source: getActiveEnv() });
+    });
+
+    const mobileModal = document.getElementById('mobile-modal');
+    let qrInstance = null;
+    document.getElementById('open-mobile-modal-btn').addEventListener('click', async () => {
+      let url = new URL('./mobile.html', window.location.href).href;
+      const info = await AuraStore.fetchServerInfo();
+      if (info && info.mobileUrl) {
+        url = info.mobileUrl;
+        document.getElementById('mobile-live-clients').textContent = `● ${info.clients} device${info.clients === 1 ? '' : 's'} live`;
+      } else {
+        document.getElementById('mobile-live-clients').textContent = '● Local mode';
+      }
+      document.getElementById('mobile-url-text').textContent = url;
+      const qrBox = document.getElementById('mobile-qr-box');
+      qrBox.innerHTML = '';
+      if (window.QRCode) {
+        qrInstance = new QRCode(qrBox, { text: url, width: 132, height: 132, colorDark: '#0f172a', colorLight: '#ffffff' });
+      } else {
+        qrBox.innerHTML = '<div class="text-xs text-slate-700 p-2">Scan unavailable offline — copy link below</div>';
+      }
+      mobileModal.classList.remove('hidden'); mobileModal.classList.add('flex');
+    });
+    document.getElementById('close-mobile-modal-btn').addEventListener('click', () => {
+      mobileModal.classList.add('hidden'); mobileModal.classList.remove('flex');
+    });
+    document.getElementById('copy-mobile-url-btn').addEventListener('click', () => {
+      const txt = document.getElementById('mobile-url-text').textContent;
+      if (navigator.clipboard) navigator.clipboard.writeText(txt).catch(() => {});
+      showToast('Mobile URL copied!');
+    });
+
+    document.getElementById('reset-sim-btn').addEventListener('click', () => {
+      state = AuraStore.resetState();
+      document.getElementById('day-scrubber').value = 14;
+      toggleHologram(false);
+      switchEnvironment('mall');
+      refreshAllUI();
+      showToast('Simulation & bank feed reset');
+    });
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // ==========================================
+    // CROWD SIMULATION (with Inter-Shopper Separation!)
+    // ==========================================
+    function updateWalkers(env, dt, elapsed) {
+      const list = walkersByEnv[env];
+      const obsList = obstaclesByEnv[env];
+
+      list.forEach((s, i) => {
+        if (s.isRail) {
+          s.mesh.position.z += s.dirZ * s.speed * dt;
+          if (s.mesh.position.z > s.maxZ) s.dirZ = -1;
+          if (s.mesh.position.z < s.minZ) s.dirZ = 1;
+          s.mesh.position.y = s.railY;
+          s.mesh.rotation.y = s.dirZ > 0 ? 0 : Math.PI;
+        } else {
+          if (s.pauseTimer > 0) {
+            s.pauseTimer -= dt;
+            s.leftLegPivot.rotation.x *= 0.85;
+            s.rightLegPivot.rotation.x *= 0.85;
+            s.leftArmPivot.rotation.x *= 0.85;
+            s.rightArmPivot.rotation.x *= 0.85;
+            return;
+          }
+          const baseT = s.waypoints[s.waypointIdx];
+          const target = new THREE.Vector3(baseT.x + s.laneOffset, 0, baseT.z);
+          const toTarget = new THREE.Vector3().subVectors(target, s.mesh.position);
+          toTarget.y = 0;
+          const dist = toTarget.length();
+          if (dist < 0.45) {
+            s.waypointIdx = (s.waypointIdx + 1) % s.waypoints.length;
+            if (Math.random() < 0.22) s.pauseTimer = 1.1 + Math.random() * 1.4;
+          } else {
+            toTarget.normalize();
+            // Avoid kiosks & planters
+            obsList.forEach((o) => {
+              const dx = s.mesh.position.x - o.x;
+              const dz = s.mesh.position.z - o.z;
+              const d = Math.hypot(dx, dz);
+              if (d < o.radius + 0.6 && d > 0.01) {
+                toTarget.x += (dx / d) * 1.6;
+                toTarget.z += (dz / d) * 1.6;
+              }
+            });
+            // Avoid other walkers (eliminates clipping!)
+            for (let j = 0; j < list.length; j++) {
+              if (i === j || list[j].isRail) continue;
+              const dx = s.mesh.position.x - list[j].mesh.position.x;
+              const dz = s.mesh.position.z - list[j].mesh.position.z;
+              const d = Math.hypot(dx, dz);
+              if (d < 0.85 && d > 0.01) {
+                toTarget.x += (dx / d) * 1.25;
+                toTarget.z += (dz / d) * 1.25;
+              }
+            }
+            toTarget.normalize();
+            s.mesh.position.addScaledVector(toTarget, s.speed * dt);
+            const ang = Math.atan2(toTarget.x, toTarget.z);
+            let diff = ang - s.mesh.rotation.y;
+            while (diff < -Math.PI) diff += Math.PI * 2;
+            while (diff > Math.PI) diff -= Math.PI * 2;
+            s.mesh.rotation.y += diff * Math.min(1, dt * 7);
+          }
+        }
+        const stride = Math.sin(elapsed * s.speed * 5.0 + s.phase);
+        s.leftLegPivot.rotation.x = stride * 0.5;
+        s.rightLegPivot.rotation.x = -stride * 0.5;
+        s.leftArmPivot.rotation.x = -stride * 0.38;
+        s.rightArmPivot.rotation.x = stride * 0.38;
+        s.torso.position.y = 1.1 + Math.abs(Math.cos(elapsed * s.speed * 5.0 + s.phase)) * 0.025;
+      });
+    }
+
+    // ==========================================
+    // MAIN LOOP
+    // ==========================================
+    const clock = new THREE.Clock();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+      const elapsed = clock.getElapsedTime();
+
+      if (isTransitioning) {
+        camera.position.lerp(targetCamPos, 0.085);
+        currentLookAt.lerp(targetLookAt, 0.085);
+        if (camera.position.distanceTo(targetCamPos) < 0.025) {
+          isTransitioning = false;
+          syncYawPitch();
+        }
+      } else {
+        const moveSpeed = 2.8 * dt;
+        const fwd = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+        const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+        let moved = false;
+        if (keysPressed['KeyW'] || keysPressed['ArrowUp']) { camera.position.addScaledVector(fwd, moveSpeed); moved = true; }
+        if (keysPressed['KeyS'] || keysPressed['ArrowDown']) { camera.position.addScaledVector(fwd, -moveSpeed); moved = true; }
+        if (keysPressed['KeyA'] || keysPressed['ArrowLeft']) { camera.position.addScaledVector(right, -moveSpeed); moved = true; }
+        if (keysPressed['KeyD'] || keysPressed['ArrowRight']) { camera.position.addScaledVector(right, moveSpeed); moved = true; }
+        if (moved) {
+          camera.position.x = Math.max(-5.5, Math.min(5.5, camera.position.x));
+          camera.position.z = Math.max(-4.5, Math.min(12.5, camera.position.z));
+          const look = new THREE.Vector3(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
+          currentLookAt.copy(camera.position).add(look);
+        }
+      }
+
+      camera.lookAt(currentLookAt);
+
+      const env = getActiveEnv();
+      updateWalkers(env, dt, elapsed);
+
+      if (env === 'mall') {
+        mallEscSteps.forEach((step) => {
+          step.userData.progress = (step.userData.progress + dt * 0.14) % 1;
+          const p = step.userData.progress;
+          step.position.set(0, p * 4.2, -p * 5.0);
+        });
+        mallSneaker.rotation.y = 0.65 + Math.sin(elapsed * 0.85) * 0.4;
+        mallPhones.rotation.y = -0.55 + Math.cos(elapsed * 0.85) * 0.4;
+        mallDustPoints.forEach((m) => {
+          m.position.y = m.userData.baseY + Math.sin(elapsed * m.userData.speed + m.userData.phase) * 0.18;
+        });
+      } else {
+        hoodieGroup.rotation.y = 0.55 + Math.sin(elapsed * 0.75) * 0.35;
+        watchGroup.rotation.y = -0.45 + Math.cos(elapsed * 0.9) * 0.4;
+        streetSteamParticles.forEach((sp) => {
+          sp.userData.progress = (sp.userData.progress + dt * sp.userData.speed) % 1;
+          const p = sp.userData.progress;
+          sp.position.set(
+            -0.42 + sp.userData.offsetX + Math.sin(elapsed * 2 + p * 6) * 0.05,
+            1.22 + p * 0.82,
+            0.16
+          );
+          const sc = 0.18 + p * 0.34;
+          sp.scale.set(sc, sc, 1);
+          sp.material.opacity = Math.sin(p * Math.PI) * 0.38;
+        });
+      }
+
+      halosByEnv[env].forEach((ring, idx) => {
+        const pulse = 1 + Math.sin(elapsed * 2.8 + idx) * 0.06;
+        ring.scale.set(pulse, pulse, 1);
+        ring.material.opacity = uiState.lensEnabled ? 0.52 + Math.sin(elapsed * 3 + idx) * 0.24 : 0;
+      });
+
+      if (floorHoloGroup.visible) {
+        const baseY = ENV_CONFIG[env].holoPos.y;
+        floorHoloGroup.position.y = baseY + Math.sin(elapsed * 1.45) * 0.1;
+        innerHoloRing.rotation.z = elapsed * 0.35;
+        savingsRingMesh.rotation.y = elapsed * 1.1;
+      }
+
+      updateSpatialOverlays();
+      renderer.render(scene, camera);
+    }
+
+    // Boot
+    window.addEventListener('load', () => {
+      switchEnvironment(state.environment || 'mall', false);
+      refreshAllUI();
+      animate();
+
+      // Connect real-time SSE stream for cross-device updates
+      AuraStore.connectLiveSync((newState, evtType, meta) => {
+        const prevEnv = state.environment;
+        state = newState;
+        if (evtType === 'env_changed' && state.environment !== prevEnv) {
+          switchEnvironment(state.environment, false);
+        }
+        document.getElementById('day-scrubber').value = state.currentDay || 14;
+        refreshAllUI();
+        const st = AuraStore.getSyncStatus();
+        const dot = document.getElementById('live-sync-dot');
+        if (dot) dot.className = st.live ? 'w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse' : 'w-1.5 h-1.5 rounded-full bg-amber-400';
+        const cEl = document.getElementById('mobile-live-clients');
+        if (cEl && st.live) cEl.textContent = `● ${st.clients} device${st.clients === 1 ? '' : 's'} live`;
+      });
+    });
+  </script>
+</body>
+</html>
