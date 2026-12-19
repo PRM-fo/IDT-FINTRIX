@@ -379,6 +379,12 @@
             <span id="live-sync-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
             <span>Live</span>
           </button>
+
+          <!-- Signed-in Account / Logout -->
+          <button id="logout-btn" class="flex items-center gap-1.5 bg-slate-900/85 hover:bg-rose-950/60 border border-slate-700 hover:border-rose-500/40 rounded-xl px-2 py-1.5 text-[11px] text-slate-200 hover:text-rose-200 transition cursor-pointer whitespace-nowrap" title="Sign out">
+            <span id="hud-user-name" class="hidden sm:inline font-semibold max-w-[78px] truncate">Account</span>
+            <span>↪</span>
+          </button>
         </div>
       </div>
     </header>
@@ -3120,17 +3126,17 @@
     // Periodic 1s ticker for bank sync countdown & auto-refresh trigger
     setInterval(() => {
       if (state.bank.nextSyncAt && Date.now() >= state.bank.nextSyncAt) {
-        const res = AuraStore.performBankSync(state, { injectExternal: true });
+        const res = AuraStore.performBankSync(state);
         refreshAllUI();
-        showToast(`Auto Bank Sync complete: ${res.settledCount} settled${res.pulledTx ? ` + ${res.pulledTx.name}` : ''}`);
+        showToast(res.settledCount > 0 ? `Auto Bank Sync: ${res.settledCount} pending settled` : 'Auto Bank Sync: up to date');
       } else {
         updateBankUI();
       }
     }, 1000);
 
-    // Sync across tabs (when user updates state from mobile.html!)
+    // Local storage fallback only when offline (never let a stale tab overwrite live SQLite SSE state!)
     window.addEventListener('storage', (e) => {
-      if (e.key === AuraStore.STORAGE_KEY) {
+      if (e.key === AuraStore.STORAGE_KEY && !AuraStore.getSyncStatus().live) {
         state = AuraStore.loadState();
         refreshAllUI();
       }
@@ -3208,9 +3214,9 @@
       });
     });
     document.getElementById('sync-bank-now-btn').addEventListener('click', () => {
-      const res = AuraStore.performBankSync(state, { injectExternal: true });
+      const res = AuraStore.performBankSync(state);
       refreshAllUI();
-      showToast(`Bank synced: ${res.settledCount} settled${res.pulledTx ? ` • Pulled ${res.pulledTx.name}` : ''}`);
+      showToast(res.settledCount > 0 ? `Bank synced: ${res.settledCount} pending settled` : 'Bank synced: all transactions up to date');
     });
 
     document.getElementById('open-wishlist-btn').addEventListener('click', () => {
@@ -3475,8 +3481,16 @@
       renderer.render(scene, camera);
     }
 
+    document.getElementById('logout-btn').addEventListener('click', () => AuraStore.logout());
+
     // Boot
-    window.addEventListener('load', () => {
+    window.addEventListener('load', async () => {
+      const authUser = await AuraStore.ensureAuth('./index.html');
+      if (authUser === false) return; // redirecting to login.html
+      if (authUser && authUser.displayName) {
+        document.getElementById('hud-user-name').textContent = authUser.displayName;
+      }
+      state = AuraStore.loadState();
       switchEnvironment(state.environment || 'mall', false);
       refreshAllUI();
       animate();

@@ -1,4 +1,7 @@
-# Runtime demo state & local logs
+# Runtime database, demo state & local logs
+fintrix.db
+fintrix.db-wal
+fintrix.db-shm
 fintrix-data.json
 aura-data.json
 *.log

@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#050914" />
+  <title>FINTRIX — Sign In</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; min-height: 100%;
+      background: #050914; color: #f8fafc;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      overflow-x: hidden;
+    }
+    .mono { font-family: 'JetBrains Mono', monospace; }
+    #bg-three-canvas {
+      position: fixed; inset: 0; width: 100%; height: 100%;
+      z-index: 0; pointer-events: none;
+    }
+    .glass-card {
+      background: linear-gradient(155deg, rgba(12, 22, 38, 0.78), rgba(6, 12, 24, 0.9));
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      border: 1px solid rgba(56, 189, 248, 0.28);
+      box-shadow: 0 24px 70px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    }
+    .input-box {
+      background: rgba(5, 11, 22, 0.85);
+      border: 1px solid rgba(100, 116, 139, 0.4);
+      transition: border-color 0.18s ease, box-shadow 0.18s ease;
+    }
+    .input-box:focus {
+      outline: none;
+      border-color: #22d3ee;
+      box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.16);
+    }
+    @keyframes fadeInUp {
+      from { opacity: 0; transform: translateY(14px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-in { animation: fadeInUp 0.35s ease-out; }
+  </style>
+</head>
+<body class="flex items-center justify-center p-4 min-h-screen">
+  <canvas id="bg-three-canvas"></canvas>
+  <div class="fixed inset-0 pointer-events-none z-[1]" style="background: radial-gradient(ellipse at 50% 45%, rgba(6,182,212,0.06) 0%, rgba(5,9,20,0.58) 68%, rgba(5,9,20,0.88) 100%);"></div>
+
+  <main class="relative z-10 w-full max-w-md animate-in">
+    <!-- Brand Mark -->
+    <div class="flex flex-col items-center mb-5 text-center">
+      <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-cyan-400 via-teal-400 to-emerald-500 flex items-center justify-center text-slate-950 font-black text-2xl shadow-xl shadow-cyan-500/30 mb-3">
+        F
+      </div>
+      <h1 class="text-2xl font-extrabold tracking-wider text-white">FINTRIX</h1>
+      <p class="text-xs text-cyan-200/80 mt-1">Sign in once — wallet, stocks &amp; AR sync across every device via SQLite cloud DB</p>
+    </div>
+
+    <div class="glass-card rounded-3xl p-5 sm:p-6">
+      <!-- Mode Tabs -->
+      <div class="grid grid-cols-2 gap-1 bg-slate-950/80 p-1 rounded-2xl border border-slate-800 mb-5">
+        <button id="tab-signin" class="py-2 rounded-xl text-xs font-bold bg-cyan-500/20 text-cyan-200 border border-cyan-400/40 transition cursor-pointer">
+          Sign In
+        </button>
+        <button id="tab-signup" class="py-2 rounded-xl text-xs font-medium text-slate-400 hover:text-white transition cursor-pointer">
+          Create Account
+        </button>
+      </div>
+
+      <!-- Error / Status Box -->
+      <div id="auth-error" class="hidden mb-3 px-3 py-2 rounded-xl bg-rose-950/70 border border-rose-500/45 text-rose-200 text-xs"></div>
+
+      <!-- Form -->
+      <form id="auth-form" class="space-y-3.5">
+        <div id="name-field" class="hidden">
+          <label class="block text-[11px] font-semibold text-slate-300 mb-1">Full Name</label>
+          <input id="auth-name" type="text" placeholder="e.g., Pranav R." autocomplete="name" class="input-box w-full px-3.5 py-2.5 rounded-xl text-sm text-white" />
+        </div>
+
+        <div>
+          <label class="block text-[11px] font-semibold text-slate-300 mb-1">Email Address</label>
+          <input id="auth-email" type="email" required placeholder="you@example.com" autocomplete="email" class="input-box w-full px-3.5 py-2.5 rounded-xl text-sm text-white" />
+        </div>
+
+        <div>
+          <label class="block text-[11px] font-semibold text-slate-300 mb-1">Password</label>
+          <div class="relative">
+            <input id="auth-password" type="password" required placeholder="Minimum 6 characters" autocomplete="current-password" class="input-box w-full px-3.5 py-2.5 pr-14 rounded-xl text-sm text-white" />
+            <button type="button" id="toggle-pw" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] text-slate-400 hover:text-cyan-300 px-1.5 py-1 cursor-pointer">Show</button>
+          </div>
+        </div>
+
+        <button id="auth-submit" type="submit" class="w-full py-3 rounded-xl bg-gradient-to-r from-cyan-500 to-emerald-500 hover:from-cyan-400 hover:to-emerald-400 text-slate-950 font-bold text-sm shadow-lg shadow-cyan-500/25 transition cursor-pointer">
+          Sign In to FINTRIX
+        </button>
+      </form>
+
+      <!-- Divider -->
+      <div class="flex items-center gap-3 my-4">
+        <div class="flex-1 h-px bg-slate-800"></div>
+        <span class="text-[10px] uppercase tracking-wider text-slate-500 font-semibold">or quick start</span>
+        <div class="flex-1 h-px bg-slate-800"></div>
+      </div>
+
+      <!-- 1-Click Demo Account -->
+      <button id="demo-login-btn" type="button" class="w-full py-2.5 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-semibold flex items-center justify-center gap-2 transition cursor-pointer">
+        <span>⚡ Continue with Demo Account</span>
+      </button>
+      <div class="text-center text-[10px] text-slate-400 mt-2 mono">
+        demo@fintrix.app • fintrix123
+      </div>
+    </div>
+
+    <!-- Destination Switcher -->
+    <div class="flex items-center justify-center gap-3 mt-4 text-[11px] text-slate-400">
+      <button type="button" data-dest="./index.html" class="dest-chip px-2.5 py-1 rounded-full bg-slate-900/80 border border-cyan-400/40 text-cyan-200 cursor-pointer">Launch 3D AR</button>
+      <a href="./mobile-login.html" class="px-2.5 py-1 rounded-full bg-slate-900/80 border border-slate-700 text-slate-300 hover:text-white cursor-pointer">Mobile Login →</a>
+    </div>
+  </main>
+
+  <script>
+    // Animated Three.js Financial Mesh Background
+    (function initBg() {
+      if (!window.THREE) return;
+      const canvas = document.getElementById('bg-three-canvas');
+      const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+
+      const scene = new THREE.Scene();
+      const camera = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.1, 100);
+      camera.position.set(0, 3.0, 10.2);
+      camera.lookAt(0, -0.4, 0);
+
+      const planeGeo = new THREE.PlaneGeometry(36, 26, 36, 26);
+      const wave = new THREE.Mesh(
+        planeGeo,
+        new THREE.MeshBasicMaterial({ color: 0x06b6d4, wireframe: true, transparent: true, opacity: 0.16 })
+      );
+      wave.rotation.x = -Math.PI / 2.25;
+      wave.position.set(0, -2.0, -3.5);
+      scene.add(wave);
+
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(3.2, 0.04, 14, 72),
+        new THREE.MeshBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.2 })
+      );
+      ring.position.set(0, 0.8, -5);
+      scene.add(ring);
+
+      const pts = new Float32Array(270);
+      for (let i = 0; i < 90; i++) {
+        pts[i * 3] = (Math.random() - 0.5) * 24;
+        pts[i * 3 + 1] = (Math.random() - 0.3) * 14;
+        pts[i * 3 + 2] = (Math.random() - 0.5) * 16;
+      }
+      const pGeo = new THREE.BufferGeometry();
+      pGeo.setAttribute('position', new THREE.BufferAttribute(pts, 3));
+      const nodes = new THREE.Points(pGeo, new THREE.PointsMaterial({ color: 0x34d399, size: 0.12, transparent: true, opacity: 0.6 }));
+      scene.add(nodes);
+
+      window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+
+      const base = planeGeo.attributes.position.array.slice();
+      const clock = new THREE.Clock();
+      function animate() {
+        requestAnimationFrame(animate);
+        const t = clock.getElapsedTime();
+        const attr = planeGeo.attributes.position;
+        for (let i = 0; i < attr.count; i++) {
+          const x = base[i * 3], y = base[i * 3 + 1];
+          attr.array[i * 3 + 2] = Math.sin(x * 0.38 + t * 0.8) * 0.44 + Math.cos(y * 0.4 + t * 0.65) * 0.36;
+        }
+        attr.needsUpdate = true;
+        ring.rotation.z = t * 0.2;
+        ring.rotation.x = Math.sin(t * 0.35) * 0.35 + 0.4;
+        nodes.rotation.y = t * 0.035;
+        renderer.render(scene, camera);
+      }
+      animate();
+    })();
+
+    const params = new URLSearchParams(window.location.search);
+    let nextUrl = params.get('next') || './index.html';
+    if (!nextUrl.startsWith('./') && !nextUrl.startsWith('/')) nextUrl = './index.html';
+
+    let mode = 'signin';
+    const errBox = document.getElementById('auth-error');
+    const nameField = document.getElementById('name-field');
+    const submitBtn = document.getElementById('auth-submit');
+
+    function setDest(url) {
+      nextUrl = url;
+      document.querySelectorAll('.dest-chip').forEach((b) => {
+        const act = b.dataset.dest === url;
+        b.className = act
+          ? 'dest-chip px-2.5 py-1 rounded-full bg-slate-900/80 border border-cyan-400/40 text-cyan-200 cursor-pointer'
+          : 'dest-chip px-2.5 py-1 rounded-full bg-slate-900/80 border border-slate-700 text-slate-400 hover:text-white cursor-pointer';
+      });
+    }
+    setDest(nextUrl.includes('mobile') ? './mobile.html' : './index.html');
+    document.querySelectorAll('.dest-chip').forEach((b) => b.addEventListener('click', () => setDest(b.dataset.dest)));
+
+    function setMode(m) {
+      mode = m;
+      errBox.classList.add('hidden');
+      const isUp = m === 'signup';
+      nameField.classList.toggle('hidden', !isUp);
+      submitBtn.textContent = isUp ? 'Create FINTRIX Account' : 'Sign In to FINTRIX';
+      document.getElementById('tab-signin').className = !isUp
+        ? 'py-2 rounded-xl text-xs font-bold bg-cyan-500/20 text-cyan-200 border border-cyan-400/40 transition cursor-pointer'
+        : 'py-2 rounded-xl text-xs font-medium text-slate-400 hover:text-white transition cursor-pointer';
+      document.getElementById('tab-signup').className = isUp
+        ? 'py-2 rounded-xl text-xs font-bold bg-cyan-500/20 text-cyan-200 border border-cyan-400/40 transition cursor-pointer'
+        : 'py-2 rounded-xl text-xs font-medium text-slate-400 hover:text-white transition cursor-pointer';
+    }
+    document.getElementById('tab-signin').addEventListener('click', () => setMode('signin'));
+    document.getElementById('tab-signup').addEventListener('click', () => setMode('signup'));
+
+    document.getElementById('toggle-pw').addEventListener('click', () => {
+      const pw = document.getElementById('auth-password');
+      const show = pw.type === 'password';
+      pw.type = show ? 'text' : 'password';
+      document.getElementById('toggle-pw').textContent = show ? 'Hide' : 'Show';
+    });
+
+    function showError(msg) {
+      errBox.textContent = msg;
+      errBox.classList.remove('hidden');
+    }
+
+    async function doAuth(endpoint, payload) {
+      errBox.classList.add('hidden');
+      submitBtn.disabled = true;
+      const oldText = submitBtn.textContent;
+      submitBtn.textContent = 'Connecting…';
+      try {
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showError(data.error || 'Authentication failed.');
+          return;
+        }
+        if (data.token) localStorage.setItem('fintrix_token', data.token);
+        if (data.state) localStorage.setItem('fintrix_state_v3', JSON.stringify(data.state));
+        window.location.href = nextUrl;
+      } catch (_) {
+        showError('Unable to reach server. Make sure server.py is running.');
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = oldText;
+      }
+    }
+
+    document.getElementById('auth-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const email = document.getElementById('auth-email').value.trim();
+      const password = document.getElementById('auth-password').value;
+      if (mode === 'signup') {
+        const displayName = document.getElementById('auth-name').value.trim();
+        doAuth('/api/auth/register', { email, displayName, password });
+      } else {
+        doAuth('/api/auth/login', { email, password });
+      }
+    });
+
+    document.getElementById('demo-login-btn').addEventListener('click', () => {
+      doAuth('/api/auth/login', { email: 'demo@fintrix.app', password: 'fintrix123' });
+    });
+
+    // If already authenticated, auto-redirect
+    fetch('/api/auth/me', {
+      credentials: 'same-origin',
+      headers: localStorage.getItem('fintrix_token') ? { Authorization: `Bearer ${localStorage.getItem('fintrix_token')}` } : {}
+    }).then((r) => {
+      if (r.ok) window.location.href = nextUrl;
+    }).catch(() => {});
+  </script>
+</body>
+</html>

@@ -94,13 +94,18 @@
               <span id="live-label">Connecting</span>
             </span>
           </div>
-          <div class="text-[10px] text-cyan-200/75 tracking-wide">Real-Time Wallet &amp; Market Telemetry</div>
+          <div class="text-[10px] text-cyan-200/75 tracking-wide" id="m-header-sub">Real-Time Wallet &amp; Market Telemetry</div>
         </div>
       </div>
 
-      <a href="./index.html" class="px-3 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/40 text-[11px] font-bold text-cyan-200 tracking-wide transition">
-        3D AR ↗
-      </a>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <a href="./index.html" class="px-2.5 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/40 text-[11px] font-bold text-cyan-200 tracking-wide transition">
+          3D AR ↗
+        </a>
+        <button id="m-logout-btn" class="px-2.5 py-1.5 rounded-xl bg-slate-900/85 hover:bg-rose-950/60 border border-slate-700 text-[11px] font-semibold text-slate-300 hover:text-rose-200 transition cursor-pointer" title="Sign Out">
+          ↪
+        </button>
+      </div>
     </div>
   </header>
 
@@ -642,9 +647,9 @@
       });
     });
     document.getElementById('m-sync-now-btn').addEventListener('click', () => {
-      const res = AuraStore.performBankSync(state, { injectExternal: true });
+      const res = AuraStore.performBankSync(state);
       renderAll();
-      showToast(`Bank synced • ${res.settledCount} settled`);
+      showToast(res.settledCount > 0 ? `Bank synced • ${res.settledCount} pending settled` : 'Bank synced • all up to date');
     });
     document.getElementById('m-reset-btn').addEventListener('click', () => {
       state = AuraStore.resetState();
@@ -941,39 +946,50 @@
     }
 
     setInterval(updateBankSection, 1000);
+    // Local storage fallback only when offline (never let a stale tab overwrite live SQLite SSE state!)
     window.addEventListener('storage', (e) => {
-      if (e.key === AuraStore.STORAGE_KEY) {
+      if (e.key === AuraStore.STORAGE_KEY && !AuraStore.getSyncStatus().live) {
         state = AuraStore.loadState();
         renderAll();
       }
     });
 
-    renderAll();
+    document.getElementById('m-logout-btn').addEventListener('click', () => AuraStore.logout());
 
-    AuraStore.connectLiveSync((newState, evtType, meta) => {
-      const incomingTop = newState.transactions && newState.transactions[0] ? newState.transactions[0].id : null;
-      state = newState;
-      window.__fintrixState = state;
-      if (evtType === 'stock_tick') {
-        renderStocksSection();
-        return;
+    (async function bootMobile() {
+      const authUser = await AuraStore.ensureAuth('./mobile.html');
+      if (authUser === false) return; // redirecting to login.html
+      if (authUser && authUser.displayName) {
+        document.getElementById('m-header-sub').textContent = `${authUser.displayName} • Synced via Cloud DB`;
       }
-      if (evtType === 'tx_added' && incomingTop && incomingTop !== lastTopTxId) {
-        flashTxId = incomingTop;
-        const tx = meta && meta.tx ? meta.tx : newState.transactions[0];
-        showToast(`New live expense: ${tx.name}`);
-      } else if (evtType === 'trade_executed' && meta && meta.trade) {
-        showToast(`${meta.trade.side} ${meta.trade.shares} ${meta.trade.symbol}`);
-      } else if (evtType === 'bank_sync') {
-        showToast('Bank feed refreshed live');
-      } else if (evtType === 'reset') {
-        showToast('FINTRIX demo state reset');
-      }
-      lastTopTxId = incomingTop;
-      const st = AuraStore.getSyncStatus();
-      document.getElementById('live-label').textContent = st.live ? `LIVE (${st.clients})` : 'LOCAL';
+      state = AuraStore.loadState();
       renderAll();
-    });
+
+      AuraStore.connectLiveSync((newState, evtType, meta) => {
+        const incomingTop = newState.transactions && newState.transactions[0] ? newState.transactions[0].id : null;
+        state = newState;
+        window.__fintrixState = state;
+        if (evtType === 'stock_tick') {
+          renderStocksSection();
+          return;
+        }
+        if (evtType === 'tx_added' && incomingTop && incomingTop !== lastTopTxId) {
+          flashTxId = incomingTop;
+          const tx = meta && meta.tx ? meta.tx : newState.transactions[0];
+          showToast(`New live expense: ${tx.name}`);
+        } else if (evtType === 'trade_executed' && meta && meta.trade) {
+          showToast(`${meta.trade.side} ${meta.trade.shares} ${meta.trade.symbol}`);
+        } else if (evtType === 'bank_sync') {
+          showToast('Bank feed refreshed live');
+        } else if (evtType === 'reset') {
+          showToast('FINTRIX demo state reset');
+        }
+        lastTopTxId = incomingTop;
+        const st = AuraStore.getSyncStatus();
+        document.getElementById('live-label').textContent = st.live ? `LIVE (${st.clients})` : 'LOCAL';
+        renderAll();
+      });
+    })();
   </script>
 </body>
 </html>

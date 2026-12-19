@@ -188,10 +188,77 @@
     }
   }
 
+  const TOKEN_KEY = 'fintrix_token';
   const listeners = new Set();
   let sseSource = null;
   let connectedClients = 1;
   let isLiveBackend = false;
+
+  function getToken() {
+    try {
+      return global.localStorage.getItem(TOKEN_KEY) || '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function clearSession() {
+    try {
+      global.localStorage.removeItem(TOKEN_KEY);
+      global.localStorage.removeItem(STORAGE_KEY);
+    } catch (_) {}
+  }
+
+  function isMobileRoute() {
+    return global.location.pathname.includes('mobile');
+  }
+
+  function redirectToLogin(nextPage) {
+    if (isMobileRoute() || (nextPage && nextPage.includes('mobile'))) {
+      global.location.href = './mobile-login.html';
+      return;
+    }
+    const dest = nextPage || './index.html';
+    global.location.href = `./login.html?next=${encodeURIComponent(dest)}`;
+  }
+
+  async function ensureAuth(nextPage) {
+    if (!global.fetch || global.location.protocol === 'file:') return null;
+    try {
+      const tok = getToken();
+      const res = await fetch('/api/auth/me', {
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: tok ? { Authorization: `Bearer ${tok}` } : {}
+      });
+      if (res.status === 401) {
+        clearSession();
+        redirectToLogin(nextPage);
+        return false;
+      }
+      if (!res.ok) return null;
+      const data = await res.json();
+      return data.user || null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function logout() {
+    try {
+      const tok = getToken();
+      await fetch('/api/auth/logout', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: tok ? { Authorization: `Bearer ${tok}` } : {}
+      });
+    } catch (_) {}
+    if (sseSource) {
+      try { sseSource.close(); } catch (_) {}
+    }
+    clearSession();
+    global.location.href = isMobileRoute() ? './mobile-login.html' : './login.html';
+  }
 
   function notifyListeners(event) {
     listeners.forEach((cb) => {
@@ -215,11 +282,20 @@
   async function postApi(path, payload) {
     if (!global.fetch || global.location.protocol === 'file:') return null;
     try {
+      const tok = getToken();
+      const headers = { 'Content-Type': 'application/json' };
+      if (tok) headers.Authorization = `Bearer ${tok}`;
       const res = await fetch(path, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
+        credentials: 'same-origin',
         body: JSON.stringify(payload || {})
       });
+      if (res.status === 401) {
+        clearSession();
+        redirectToLogin();
+        return null;
+      }
       if (!res.ok) return null;
       const data = await res.json();
       if (data && data.state) {
@@ -235,7 +311,12 @@
   async function fetchServerInfo() {
     if (!global.fetch || global.location.protocol === 'file:') return null;
     try {
-      const res = await fetch('/api/info', { cache: 'no-store' });
+      const tok = getToken();
+      const res = await fetch('/api/info', {
+        cache: 'no-store',
+        credentials: 'same-origin',
+        headers: tok ? { Authorization: `Bearer ${tok}` } : {}
+      });
       if (!res.ok) return null;
       return await res.json();
     } catch (_) {
@@ -249,7 +330,9 @@
       try { sseSource.close(); } catch (_) {}
     }
     try {
-      sseSource = new EventSource('/api/events');
+      const tok = getToken();
+      const url = tok ? `/api/events?token=${encodeURIComponent(tok)}` : '/api/events';
+      sseSource = new EventSource(url, { withCredentials: true });
       sseSource.onopen = () => {
         isLiveBackend = true;
         notifyListeners({ type: 'connection', live: true, clients: connectedClients });
@@ -489,11 +572,9 @@
   }
 
   /**
-   * Simulates a scheduled bank feed refresh (runs every 3h/5h or on manual trigger).
-   * Settles all pending local AR expenses against the bank balance and pulls one
-   * simulated external UPI/auto-debit transaction from the feed cursor.
+   * Reconciles ONLY real pending transactions against the bank balance (no random fake entries).
    */
-  function performBankSync(state, options = { injectExternal: true }) {
+  function performBankSync(state) {
     const now = Date.now();
     const pendingItems = state.transactions.filter((tx) => tx.syncStatus === 'pending');
     const pendingTotal = pendingItems.reduce((sum, tx) => sum + Number(tx.amount || 0), 0);
@@ -503,37 +584,17 @@
     });
 
     state.bank.syncedAccountBalance = Math.max(0, state.bank.syncedAccountBalance - pendingTotal);
-
-    let pulledTx = null;
-    if (options.injectExternal) {
-      const sample = SIMULATED_BANK_EVENTS[state.bank.eventCursor % SIMULATED_BANK_EVENTS.length];
-      state.bank.eventCursor += 1;
-      const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-      pulledTx = {
-        id: `bank-${now}-${state.bank.eventCursor}`,
-        name: sample.name,
-        amount: sample.amount,
-        category: sample.category,
-        time: timeStr,
-        timestamp: now,
-        source: 'bank',
-        syncStatus: 'synced'
-      };
-      state.transactions.unshift(pulledTx);
-      state.bank.syncedAccountBalance = Math.max(0, state.bank.syncedAccountBalance - sample.amount);
-    }
-
     state.bank.lastSyncedAt = now;
     state.bank.syncCount += 1;
     state.bank.nextSyncAt =
       state.bank.intervalHours > 0 ? now + state.bank.intervalHours * 3600 * 1000 : null;
 
     saveState(state);
-    postApi('/api/bank/sync', { injectExternal: Boolean(options.injectExternal) });
+    postApi('/api/bank/sync', {});
     return {
       settledCount: pendingItems.length,
       settledTotal: pendingTotal,
-      pulledTx,
+      pulledTx: null,
       syncedBalance: state.bank.syncedAccountBalance
     };
   }
@@ -613,6 +674,9 @@
     performBankSync,
     connectLiveSync,
     fetchServerInfo,
+    ensureAuth,
+    logout,
+    getToken,
     onUpdate,
     getSyncStatus,
     formatCountdown,

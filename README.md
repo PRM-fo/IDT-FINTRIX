@@ -11,13 +11,23 @@ An interactive WebGL/Three.js AR expense-tracking & live stock-trading simulatio
 - **24h Impulse Cool-Off Hold & Periodic Bank Sync**: Full wishlist drawer plus configurable **1 hr / 3 hrs / 5 hrs / Manual** simulated bank feed refresh with countdown timer and pending vs. synced balance.
 - **FINTRIX Live Companion (`mobile.html`) + SSE Server (`server.py`)**: Three.js-powered mobile-first dashboard showing **all transactions** in one unified real-time stream (no mode filters), live ticking **Stocks & Fullscreen AR chart**, **Log**, **Bank**, and **Hold** tabs.
 
-## Quick Start
+## Quick Start (Local Server + SQLite Auth DB)
 
 ```bash
 python3 server.py --host 0.0.0.0 --port 8000
 ```
 
-- **3D AR Simulation:** `http://127.0.0.1:8000/`
-- **Live Companion Tracker:** `http://127.0.0.1:8000/mobile.html` (or scan the QR code from the top-right **Live** button)
+- **Desktop Login / Sign Up:** `http://127.0.0.1:8000/login.html`
+- **Mobile Login / Sign Up:** `http://127.0.0.1:8000/mobile-login.html`
+- **3D AR Simulation:** `http://127.0.0.1:8000/` (redirects to desktop login if signed out)
+- **Live Companion Tracker:** `http://127.0.0.1:8000/mobile.html` (redirects to mobile login if signed out)
+- **Demo Account:** `demo@fintrix.app` / `fintrix123` (or create your own account — each user has isolated wallet, transactions, holds, bank sync, holdings, and trades stored in `fintrix.db`)
 
-> **Note:** The bank account feed in `aura-store.js` and `server.py` is a simulated demo feed. Connecting live banking data requires an authorized backend integration (e.g., RBI Account Aggregator / Setu / Plaid).
+## Sync Across ANY Network (Not Just Same Wi-Fi)
+
+`server.py` uses a real persistent SQLite database (`fintrix.db`) and per-user session tokens (cookie + Bearer token). Once hosted online, **any phone or laptop on any network** that signs into the same FINTRIX account automatically pulls and streams live updates in real time:
+
+- **Option A — Deploy to Render / Railway / Fly.io:** Push this repo to GitHub and deploy using the included `render.yaml` or `Procfile` (`python3 server.py --host 0.0.0.0 --port $PORT`).
+- **Option B — Instant HTTPS Tunnel from Your Laptop:** Run `cloudflared tunnel --url http://127.0.0.1:8000` (or `ngrok http 8000`) and open the generated HTTPS link on your phone over cellular/any Wi-Fi.
+
+> **Note:** For production cloud deployments at scale, swap `sqlite3` for Postgres (e.g., Supabase/Neon) with persistent storage, and wire authorized bank/broker APIs in `server.py`.
