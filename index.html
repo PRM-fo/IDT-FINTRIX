@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AURA AR — Multi-Mode Spatial Expense Tracker</title>
+  <title>FINTRIX — Multi-Mode Spatial Expense &amp; Stock AR</title>
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Three.js r128 -->
@@ -308,11 +308,11 @@
 
     <!-- Compact Top Peripheral HUD -->
     <header class="fixed top-2.5 left-1/2 -translate-x-1/2 w-[97%] max-w-[1380px] z-20 pointer-events-auto">
-      <div class="ar-glass rounded-2xl px-3 py-2 flex items-center justify-between gap-2.5">
+      <div class="ar-glass rounded-2xl px-2.5 py-2 flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
         <!-- Brand & Environment Switcher -->
         <div class="flex items-center gap-2 shrink-0">
           <div class="w-2 h-2 rounded-full bg-cyan-400 pulse-indicator"></div>
-          <div class="hidden sm:block leading-tight">
+          <div class="hidden xl:block leading-tight">
             <div class="text-[9px] uppercase tracking-[0.18em] text-cyan-300/85 font-semibold" id="hud-location-title">UB CITY ATRIUM, BLR</div>
             <div class="text-[11px] text-emerald-400 font-medium" id="hud-geofence-label">Geo-Fence: Weekend Mall Cap</div>
           </div>
@@ -340,6 +340,15 @@
 
         <!-- Right Quick Telemetry Pills -->
         <div class="flex items-center gap-1.5 shrink-0">
+          <!-- Stocks & Trades Portfolio Menu Trigger -->
+          <button id="open-stocks-btn" class="flex items-center gap-1.5 bg-slate-900/85 hover:bg-slate-800 border border-emerald-500/35 rounded-xl px-2.5 py-1.5 transition cursor-pointer" title="Open Stocks &amp; Trades Menu">
+            <span class="text-xs">📈</span>
+            <div class="text-left leading-none hidden md:block">
+              <div class="text-[9px] uppercase tracking-wider text-slate-400">Stocks</div>
+              <div class="mono text-[11px] font-semibold text-emerald-300" id="hud-stocks-pnl">+₹0</div>
+            </div>
+          </button>
+
           <!-- Bank Sync Trigger -->
           <button id="open-bank-btn" class="flex items-center gap-1.5 bg-slate-900/85 hover:bg-slate-800 border border-sky-500/35 rounded-xl px-2.5 py-1.5 transition cursor-pointer" title="Bank Auto-Sync (3h/5h interval)">
             <span id="bank-status-dot" class="w-1.5 h-1.5 rounded-full bg-sky-400"></span>
@@ -485,6 +494,43 @@
         <span class="text-slate-300">Monthly Savings Goal</span>
         <span class="mono font-bold text-cyan-300" id="holo-savings-pct">72%</span>
       </div>
+    </aside>
+
+    <!-- Toggleable Stocks & Trades Portfolio Drawer (Right) -->
+    <aside id="stocks-panel" class="fixed right-3 top-[68px] w-80 sm:w-[360px] ar-glass rounded-2xl p-3.5 hidden pointer-events-auto max-h-[calc(100vh-140px)] overflow-y-auto no-scrollbar" style="z-index: 28;">
+      <div class="flex items-center justify-between gap-2 mb-2">
+        <div class="flex items-center gap-2">
+          <span class="text-sm">📈</span>
+          <div>
+            <h4 class="text-xs font-bold text-white">FINTRIX Stocks &amp; Trades</h4>
+            <p class="text-[10px] text-emerald-300">Live Simulated Tick Feed • 2s Refresh</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-1">
+          <button id="stocks-fullscreen-btn" class="text-[10px] font-bold px-2 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/35 text-cyan-200 border border-cyan-400/40 cursor-pointer whitespace-nowrap">
+            ⛶ Fullscreen AR
+          </button>
+          <button id="close-stocks-btn" class="text-slate-400 hover:text-white text-xs px-2 py-1 rounded-lg bg-slate-800 cursor-pointer">✕</button>
+        </div>
+      </div>
+
+      <!-- Portfolio Summary Strip -->
+      <div class="bg-slate-950/75 border border-slate-700/70 rounded-xl p-2.5 mb-2.5 flex items-center justify-between">
+        <div>
+          <div class="text-[9px] uppercase tracking-wider text-slate-400">Portfolio Value</div>
+          <div class="mono text-lg font-bold text-white" id="stocks-total-val">₹0</div>
+        </div>
+        <div class="text-right">
+          <div class="text-[9px] uppercase tracking-wider text-slate-400">Total P&amp;L</div>
+          <div class="mono text-sm font-bold text-emerald-300" id="stocks-total-pnl">+₹0 (0.0%)</div>
+        </div>
+      </div>
+
+      <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-1.5">Maintained Stocks</div>
+      <div id="stocks-list" class="space-y-1.5 mb-3"></div>
+
+      <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-1.5">Recent Trades</div>
+      <div id="trades-list" class="space-y-1.5 max-h-36 overflow-y-auto no-scrollbar"></div>
     </aside>
 
     <!-- Bank Auto-Sync Drawer (Right) -->
@@ -668,7 +714,7 @@
           </div>
         </div>
         <button id="submit-custom-expense" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-emerald-500 text-slate-950 font-bold text-xs mt-1 hover:opacity-95 transition cursor-pointer">
-          Add to AR Wallet
+          Add to FINTRIX Wallet
         </button>
       </div>
     </div>
@@ -678,7 +724,7 @@
   <div id="mobile-modal" class="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm hidden items-center justify-center p-4">
     <div class="ar-glass rounded-2xl p-5 w-full max-w-sm text-center">
       <div class="flex items-center justify-between mb-2">
-        <h3 class="text-sm font-bold text-white">📱 Live Companion Tracker</h3>
+        <h3 class="text-sm font-bold text-white">📱 FINTRIX Live Companion</h3>
         <button id="close-mobile-modal-btn" class="text-slate-400 hover:text-white text-xs px-2 py-0.5 rounded-lg bg-slate-800 cursor-pointer">✕</button>
       </div>
       <p class="text-xs text-slate-300 mb-3">
@@ -705,22 +751,76 @@
     </div>
   </div>
 
-  <!-- Compact Single-Row Bottom Control Dock -->
-  <footer class="fixed bottom-2.5 left-1/2 -translate-x-1/2 w-[97%] max-w-[1380px] z-30 pointer-events-auto">
-    <div class="ar-glass rounded-2xl px-2 py-1.5 flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
-      <div id="cam-presets-bar" class="flex items-center gap-1 shrink-0"></div>
-      <div class="flex items-center gap-1 shrink-0">
-        <button id="toggle-lens-btn" class="px-2.5 py-1.5 rounded-xl text-[11px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-400/40 hover:bg-emerald-500/30 transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap">
-          <span id="lens-status-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-          <span id="lens-btn-label">AR ON</span>
-        </button>
-        <button id="open-custom-btn" class="px-2.5 py-1.5 rounded-xl text-[11px] font-medium bg-slate-900/85 text-slate-200 hover:text-white border border-slate-700 transition cursor-pointer whitespace-nowrap">
-          + Expense
-        </button>
-        <button id="reset-sim-btn" class="px-2 py-1.5 rounded-xl text-[11px] font-medium bg-slate-900/85 text-rose-300 hover:bg-rose-950/50 border border-slate-700 transition cursor-pointer whitespace-nowrap" title="Reset Demo">
-          Reset
-        </button>
+  <!-- FULLSCREEN AR REAL-TIME STOCK CHART OVERLAY -->
+  <div id="stocks-ar-fullscreen" class="fixed inset-0 z-50 hidden flex-col bg-slate-950/78 backdrop-blur-md p-4 sm:p-6 pointer-events-auto">
+    <div class="max-w-6xl w-full mx-auto flex-1 flex flex-col gap-3 min-h-0">
+      <!-- Top AR Terminal Bar -->
+      <div class="ar-glass rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 pulse-indicator"></span>
+          <div>
+            <div class="text-[10px] uppercase tracking-[0.2em] text-cyan-300 font-semibold">FINTRIX • FULLSCREEN AR MARKET TERMINAL</div>
+            <div class="text-sm sm:text-base font-bold text-white flex items-center gap-2">
+              <span id="fs-stock-symbol">RELIANCE</span>
+              <span class="text-xs font-normal text-slate-400" id="fs-stock-name">Reliance Industries</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-4">
+          <div class="text-right">
+            <div class="mono text-2xl sm:text-3xl font-bold text-white" id="fs-stock-price">₹2,945.50</div>
+            <div class="mono text-xs font-semibold text-emerald-300" id="fs-stock-delta">+0.00% live</div>
+          </div>
+          <button id="fs-close-btn" class="px-3.5 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-white font-semibold text-xs border border-slate-600 cursor-pointer">
+            ✕ Exit AR
+          </button>
+        </div>
       </div>
+
+      <!-- Stock Selector Strip -->
+      <div id="fs-stock-chips" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar"></div>
+
+      <!-- Main Live Rising/Falling Hologram Canvas -->
+      <div class="flex-1 min-h-[260px] ar-glass rounded-2xl p-3 sm:p-4 relative flex flex-col overflow-hidden" id="fs-chart-wrap">
+        <div class="flex items-center justify-between text-[11px] mb-2">
+          <span class="text-slate-300 font-medium">Real-Time Tick Chart (Last 60 Ticks • 2s Stream)</span>
+          <div class="flex items-center gap-3 mono">
+            <span class="text-slate-400">Shares: <strong class="text-white" id="fs-shares-held">0</strong></span>
+            <span class="text-slate-400">Avg: <strong class="text-cyan-300" id="fs-avg-buy">₹0</strong></span>
+            <span class="text-slate-400">P&amp;L: <strong class="text-emerald-300" id="fs-pos-pnl">₹0</strong></span>
+          </div>
+        </div>
+        <canvas id="fs-stock-canvas" class="w-full flex-1 block rounded-xl"></canvas>
+      </div>
+
+      <!-- Bottom Quick Trade Controls & Live Tape -->
+      <div class="ar-glass rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2">
+          <button id="fs-buy-btn" class="px-5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs cursor-pointer">
+            + BUY 1 SHARE
+          </button>
+          <button id="fs-sell-btn" class="px-5 py-2 rounded-xl bg-rose-500/85 hover:bg-rose-400 text-white font-bold text-xs cursor-pointer">
+            − SELL 1 SHARE
+          </button>
+        </div>
+        <div id="fs-trade-tape" class="text-[11px] mono text-slate-300 truncate max-w-xl">
+          Live feed connected • watching market ticks
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Minimal Floating Bottom Bar (ONLY AR ON & + Expense!) -->
+  <footer class="fixed bottom-3 left-1/2 -translate-x-1/2 z-30 pointer-events-auto">
+    <div class="ar-glass rounded-full px-2.5 py-1.5 flex items-center gap-2 shadow-2xl">
+      <button id="toggle-lens-btn" class="px-3.5 py-2 rounded-full text-xs font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-400/45 hover:bg-emerald-500/30 transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap">
+        <span id="lens-status-dot" class="w-2 h-2 rounded-full bg-emerald-400"></span>
+        <span id="lens-btn-label">AR ON</span>
+      </button>
+      <button id="open-custom-btn" class="px-3.5 py-2 rounded-full text-xs font-semibold bg-slate-900/90 text-white hover:bg-slate-800 border border-slate-600/80 transition cursor-pointer whitespace-nowrap">
+        + Expense
+      </button>
     </div>
   </footer>
 
@@ -730,7 +830,7 @@
 
   <script>
     /**
-     * AURA AR v2 — Dual Environment (Luxury Mall + Night Street Market)
+     * FINTRIX — Dual Environment (Luxury Mall + Night Street Market) & Live Markets AR
      * Features: Periodic Bank Sync (3h/5h), Double-Confirm Over-Budget Guard,
      * Working 24h Hold Wishlist, Persistent AR Pins, Leader Lines & Fixed Floor Map.
      */
@@ -1694,13 +1794,28 @@
     buildCornerBoutique({ x: -4.1, z: -10.8, rotY: -Math.PI / 2, w: 5.6, h: 3.7, title: 'GOURMET MARKET', sub: 'ARTISAN PANTRY', wallCol: 0x1e2b26, accent: '#4ade80', bgHex: '#0d1914' });
     buildCornerBoutique({ x: 4.1, z: -10.8, rotY: -Math.PI / 2, w: 5.6, h: 3.7, title: 'VELVET LOUNGE', sub: 'FINE DINING & WINE', wallCol: 0x2b1f22, accent: '#f9a8d4', bgHex: '#180f12' });
 
-    // Upper Mezzanine (Level 2) Gallery Storefronts — Covers ALL Upper Edges!
-    buildCornerBoutique({ x: -8.6, y: 4.38, z: -6.8, w: 5.5, h: 3.9, title: 'SILK & CO.', sub: 'LEVEL 2 • COUTURE', wallCol: 0x252030, accent: '#c4b5fd', bgHex: '#130e1c' });
+    // Upper Mezzanine (Level 2) Gallery Storefronts — Covers ALL Upper Edges + Placeholder Stores!
+    buildCornerBoutique({ x: -8.6, y: 4.38, z: -6.8, w: 5.5, h: 3.9, title: 'SILK & CO.', sub: 'LEVEL 2 • COUTURE', wallCol: 0x252030, accent: '#c4b5fd', bgHex: '#130e1c', propType: 'perfume' });
     buildCornerBoutique({ x: -8.6, y: 4.38, z: -0.5, w: 5.8, h: 3.9, title: 'SKYLINE CINEMA', sub: 'IMAX & LOUNGE • L2', wallCol: 0x162032, accent: '#38bdf8', bgHex: '#09111f' });
-    buildCornerBoutique({ x: -8.6, y: 4.38, z: 5.8, w: 5.5, h: 3.9, title: 'AURA WELLNESS', sub: 'SPA & SALON • L2', wallCol: 0x192826, accent: '#5eead4', bgHex: '#0a1615' });
+    buildCornerBoutique({ x: -8.6, y: 4.38, z: 5.8, w: 5.5, h: 3.9, title: 'FINTRIX SPA', sub: 'WELLNESS & SALON • L2', wallCol: 0x192826, accent: '#5eead4', bgHex: '#0a1615' });
     buildCornerBoutique({ x: 8.6, y: 4.38, z: -6.8, rotY: Math.PI, w: 5.5, h: 3.9, title: 'NORDIC HOME', sub: 'FURNITURE • L2', wallCol: 0x29241e, accent: '#fcd34d', bgHex: '#18130d' });
-    buildCornerBoutique({ x: 8.6, y: 4.38, z: -0.5, rotY: Math.PI, w: 5.8, h: 3.9, title: 'ORBIT BOOKS', sub: 'GALLERY & CAFE • L2', wallCol: 0x1c2533, accent: '#93c5fd', bgHex: '#0c1420' });
+    buildCornerBoutique({ x: 8.6, y: 4.38, z: -0.5, rotY: Math.PI, w: 5.8, h: 3.9, title: 'ORBIT BOOKS', sub: 'GALLERY & CAFE • L2', wallCol: 0x1c2533, accent: '#93c5fd', bgHex: '#0c1420', propType: 'watch' });
     buildCornerBoutique({ x: 8.6, y: 4.38, z: 5.8, rotY: Math.PI, w: 5.5, h: 3.9, title: 'ZEN BISTRO', sub: 'ASIAN FUSION • L2', wallCol: 0x2b1e1c, accent: '#fb923c', bgHex: '#180f0c' });
+
+    // Rear 1st Floor Bridge Placeholder Stores (Explorable at y = 4.38!)
+    buildCornerBoutique({ x: -5.2, y: 4.38, z: -11.0, rotY: -Math.PI / 2, w: 4.6, h: 3.7, title: 'FINTRIX LOUNGE', sub: 'TRADING DECK • 1F', wallCol: 0x13222e, accent: '#22d3ee', bgHex: '#08131d', propType: 'watch' });
+    buildCornerBoutique({ x: 5.2, y: 4.38, z: -11.0, rotY: -Math.PI / 2, w: 4.6, h: 3.7, title: 'APEX GALLERY', sub: 'ART & DESIGN • 1F', wallCol: 0x231b2b, accent: '#e879f9', bgHex: '#120c18', propType: 'perfume' });
+
+    // 1st Floor Mezzanine Placeholder Lounge Pods & Display Kiosks
+    [-6.9, 6.9].forEach((kx, idx) => {
+      const pod = new THREE.Mesh(
+        new THREE.BoxGeometry(1.1, 0.9, 2.2),
+        new THREE.MeshStandardMaterial({ map: walnutPBR.map, color: idx === 0 ? 0x3b4d63 : 0x5c4033, roughness: 0.5 })
+      );
+      pod.position.set(kx, 4.83, -1.5); mallGroup.add(pod);
+      const podTop = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.06, 2.3), glassMat);
+      podTop.position.set(kx, 5.31, -1.5); mallGroup.add(podTop);
+    });
 
     // Front Entry Side Enclosure Walls (zero open black corner voids when looking back)
     const sideBackWallGeo = new THREE.BoxGeometry(0.6, 9.6, 30);
@@ -2135,6 +2250,7 @@
 
     function renderCameraPresetButtons() {
       const bar = document.getElementById('cam-presets-bar');
+      if (!bar) return;
       const env = ENV_CONFIG[getActiveEnv()];
       bar.innerHTML = '';
       env.presets.forEach((p) => {
@@ -2604,7 +2720,250 @@
     function closeSidePanels(except) {
       if (except !== 'bank') { uiState.bankOpen = false; document.getElementById('bank-panel').classList.add('hidden'); }
       if (except !== 'wishlist') { uiState.wishlistOpen = false; document.getElementById('wishlist-panel').classList.add('hidden'); }
+      if (except !== 'stocks') { uiState.stocksOpen = false; document.getElementById('stocks-panel').classList.add('hidden'); }
       if (except !== 'hologram' && uiState.hologramActive) { toggleHologram(false); }
+    }
+
+    // ==========================================
+    // STOCKS & TRADES MENU + FULLSCREEN AR LIVE CHART
+    // ==========================================
+    uiState.stocksOpen = false;
+    uiState.stocksFullscreen = false;
+    uiState.selectedSymbol = 'RELIANCE';
+
+    function makeSparklineSVG(hist, isUp) {
+      if (!hist || hist.length < 2) return '';
+      const w = 68, h = 24;
+      const min = Math.min(...hist), max = Math.max(...hist);
+      const span = Math.max(0.01, max - min);
+      const pts = hist.slice(-24).map((v, i, arr) => {
+        const x = (i / Math.max(1, arr.length - 1)) * w;
+        const y = h - 3 - ((v - min) / span) * (h - 6);
+        return `${x.toFixed(1)},${y.toFixed(1)}`;
+      }).join(' ');
+      const col = isUp ? '#34d399' : '#fb7185';
+      return `<svg width="${w}" height="${h}" class="shrink-0"><polyline fill="none" stroke="${col}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" points="${pts}"/></svg>`;
+    }
+
+    function renderStocksUI() {
+      const stocks = state.stocks || [];
+      const sum = AuraStore.getPortfolioSummary(state);
+      const hudPnl = document.getElementById('hud-stocks-pnl');
+      if (hudPnl) {
+        const sgn = sum.pnl >= 0 ? '+' : '';
+        hudPnl.textContent = `${sgn}${AuraStore.formatINR(sum.pnl)}`;
+        hudPnl.className = `mono text-[11px] font-semibold ${sum.pnl >= 0 ? 'text-emerald-300' : 'text-rose-300'}`;
+      }
+      const totVal = document.getElementById('stocks-total-val');
+      if (totVal) totVal.textContent = AuraStore.formatINR(sum.value);
+      const totPnl = document.getElementById('stocks-total-pnl');
+      if (totPnl) {
+        const sgn = sum.pnl >= 0 ? '+' : '';
+        totPnl.textContent = `${sgn}${AuraStore.formatINR(sum.pnl)} (${sgn}${sum.pnlPct.toFixed(1)}%)`;
+        totPnl.className = `mono text-sm font-bold ${sum.pnl >= 0 ? 'text-emerald-300' : 'text-rose-300'}`;
+      }
+
+      const list = document.getElementById('stocks-list');
+      if (list) {
+        list.innerHTML = '';
+        stocks.forEach((st) => {
+          const chg = st.price - st.openPrice;
+          const chgPct = st.openPrice ? (chg / st.openPrice) * 100 : 0;
+          const isUp = chg >= 0;
+          const row = document.createElement('div');
+          row.className = `bg-slate-950/75 border ${st.symbol === uiState.selectedSymbol ? 'border-cyan-400/55' : 'border-slate-800'} rounded-xl p-2.5 text-xs hover:border-cyan-500/40 transition`;
+          row.innerHTML = `
+            <div class="flex items-center justify-between gap-2 mb-1.5 cursor-pointer" data-sel="${st.symbol}">
+              <div class="min-w-0">
+                <div class="font-bold text-white flex items-center gap-1.5">${st.symbol} <span class="text-[9px] text-slate-400 font-normal">${st.shares} sh</span></div>
+                <div class="text-[10px] text-slate-400 truncate">${st.name}</div>
+              </div>
+              ${makeSparklineSVG(st.history, isUp)}
+              <div class="text-right shrink-0">
+                <div class="mono font-bold text-white">₹${Number(st.price).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+                <div class="mono text-[10px] font-semibold ${isUp ? 'text-emerald-300' : 'text-rose-300'}">${isUp ? '▲' : '▼'} ${isUp ? '+' : ''}${chgPct.toFixed(2)}%</div>
+              </div>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button data-buy="${st.symbol}" class="flex-1 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-300 border border-emerald-400/35 font-semibold text-[10px] cursor-pointer">+ Buy 1</button>
+              <button data-sell="${st.symbol}" class="flex-1 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 text-rose-200 border border-rose-400/35 font-semibold text-[10px] cursor-pointer">− Sell 1</button>
+              <button data-ar="${st.symbol}" class="px-2 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/35 text-cyan-200 border border-cyan-400/35 font-semibold text-[10px] cursor-pointer">AR ⛶</button>
+            </div>
+          `;
+          row.querySelector('[data-sel]').addEventListener('click', () => { uiState.selectedSymbol = st.symbol; renderStocksUI(); });
+          row.querySelector('[data-buy]').addEventListener('click', () => {
+            const tr = AuraStore.executeTrade(state, st.symbol, 'BUY', 1);
+            if (tr) { refreshAllUI(); showToast(`Bought 1 ${st.symbol} @ ₹${tr.price.toFixed(2)}`); }
+          });
+          row.querySelector('[data-sell]').addEventListener('click', () => {
+            const tr = AuraStore.executeTrade(state, st.symbol, 'SELL', 1);
+            if (tr) { refreshAllUI(); showToast(`Sold 1 ${st.symbol} @ ₹${tr.price.toFixed(2)}`); }
+            else showToast(`No ${st.symbol} shares left to sell`, true);
+          });
+          row.querySelector('[data-ar]').addEventListener('click', () => {
+            uiState.selectedSymbol = st.symbol;
+            openFullscreenStocksAR();
+          });
+          list.appendChild(row);
+        });
+      }
+
+      const tList = document.getElementById('trades-list');
+      if (tList) {
+        const trades = state.trades || [];
+        tList.innerHTML = trades.length ? '' : '<div class="text-[11px] text-slate-400 text-center py-2">No trades yet</div>';
+        trades.slice(0, 8).forEach((tr) => {
+          const item = document.createElement('div');
+          item.className = 'flex items-center justify-between bg-slate-900/70 border border-slate-800 rounded-lg px-2.5 py-1.5 text-[11px]';
+          const isBuy = tr.side === 'BUY';
+          item.innerHTML = `
+            <div>
+              <span class="font-bold ${isBuy ? 'text-emerald-300' : 'text-rose-300'}">${tr.side}</span>
+              <span class="text-white font-semibold ml-1">${tr.shares} ${tr.symbol}</span>
+              <span class="text-slate-400 text-[10px] ml-1">${tr.time}</span>
+            </div>
+            <span class="mono text-slate-200">₹${Number(tr.total).toLocaleString('en-IN', { maximumFractionDigits: 0 })}</span>
+          `;
+          tList.appendChild(item);
+        });
+      }
+
+      if (uiState.stocksFullscreen) drawFullscreenStockChart();
+    }
+
+    function openFullscreenStocksAR() {
+      uiState.stocksFullscreen = true;
+      const overlay = document.getElementById('stocks-ar-fullscreen');
+      overlay.classList.remove('hidden');
+      overlay.classList.add('flex');
+      renderFullscreenChips();
+      drawFullscreenStockChart();
+    }
+
+    function closeFullscreenStocksAR() {
+      uiState.stocksFullscreen = false;
+      const overlay = document.getElementById('stocks-ar-fullscreen');
+      overlay.classList.add('hidden');
+      overlay.classList.remove('flex');
+    }
+
+    function renderFullscreenChips() {
+      const box = document.getElementById('fs-stock-chips');
+      box.innerHTML = '';
+      (state.stocks || []).forEach((st) => {
+        const active = st.symbol === uiState.selectedSymbol;
+        const isUp = st.price >= st.openPrice;
+        const btn = document.createElement('button');
+        btn.className = active
+          ? 'px-3 py-1.5 rounded-xl text-xs font-bold bg-cyan-500/25 text-white border border-cyan-400/60 cursor-pointer whitespace-nowrap'
+          : 'px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-900/80 text-slate-300 hover:text-white border border-slate-700 cursor-pointer whitespace-nowrap';
+        btn.innerHTML = `${st.symbol} <span class="mono ml-1 ${isUp ? 'text-emerald-300' : 'text-rose-300'}">₹${Number(st.price).toFixed(1)}</span>`;
+        btn.addEventListener('click', () => {
+          uiState.selectedSymbol = st.symbol;
+          renderFullscreenChips();
+          drawFullscreenStockChart();
+        });
+        box.appendChild(btn);
+      });
+    }
+
+    function drawFullscreenStockChart() {
+      const st = (state.stocks || []).find((s) => s.symbol === uiState.selectedSymbol) || (state.stocks || [])[0];
+      if (!st) return;
+      const chg = st.price - st.openPrice;
+      const chgPct = st.openPrice ? (chg / st.openPrice) * 100 : 0;
+      const isUp = chg >= 0;
+      const accent = isUp ? '#34d399' : '#fb7185';
+      const fillTop = isUp ? 'rgba(52,211,153,0.34)' : 'rgba(251,113,133,0.34)';
+
+      document.getElementById('fs-stock-symbol').textContent = st.symbol;
+      document.getElementById('fs-stock-name').textContent = st.name;
+      document.getElementById('fs-stock-price').textContent = `₹${Number(st.price).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+      const dEl = document.getElementById('fs-stock-delta');
+      dEl.textContent = `${isUp ? '▲ +' : '▼ '}${chg.toFixed(2)} (${isUp ? '+' : ''}${chgPct.toFixed(2)}%) LIVE`;
+      dEl.className = `mono text-xs font-semibold ${isUp ? 'text-emerald-300' : 'text-rose-300'}`;
+      document.getElementById('fs-shares-held').textContent = st.shares;
+      document.getElementById('fs-avg-buy').textContent = `₹${Number(st.avgBuy).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+      const posPnl = (st.price - st.avgBuy) * st.shares;
+      const pEl = document.getElementById('fs-pos-pnl');
+      pEl.textContent = `${posPnl >= 0 ? '+' : ''}${AuraStore.formatINR(posPnl)}`;
+      pEl.className = posPnl >= 0 ? 'text-emerald-300' : 'text-rose-300';
+
+      const tape = (state.trades || []).slice(0, 3).map((t) => `${t.side} ${t.shares} ${t.symbol} @ ₹${Number(t.price).toFixed(1)}`).join('  •  ');
+      document.getElementById('fs-trade-tape').textContent = tape || 'Live market stream active';
+
+      const canvas = document.getElementById('fs-stock-canvas');
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width < 10 || rect.height < 10) return;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = rect.width * dpr;
+      canvas.height = rect.height * dpr;
+      const ctx = canvas.getContext('2d');
+      ctx.scale(dpr, dpr);
+      const W = rect.width, H = rect.height;
+      ctx.clearRect(0, 0, W, H);
+
+      const hist = st.history && st.history.length > 1 ? st.history : [st.price, st.price];
+      const padL = 16, padR = 72, padT = 22, padB = 26;
+      const plotW = W - padL - padR, plotH = H - padT - padB;
+      const min = Math.min(...hist) * 0.9985, max = Math.max(...hist) * 1.0015;
+      const span = Math.max(0.1, max - min);
+
+      // Subtle holographic grid lines + price axis
+      ctx.strokeStyle = 'rgba(56,189,248,0.14)';
+      ctx.lineWidth = 1;
+      ctx.font = '11px JetBrains Mono, monospace';
+      ctx.fillStyle = '#94a3b8';
+      for (let g = 0; g <= 4; g++) {
+        const y = padT + (g / 4) * plotH;
+        ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + plotW, y); ctx.stroke();
+        const val = max - (g / 4) * span;
+        ctx.fillText(`₹${val.toFixed(1)}`, padL + plotW + 8, y + 4);
+      }
+
+      // Baseline dashed open price
+      const openY = padT + plotH - ((st.openPrice - min) / span) * plotH;
+      if (openY >= padT && openY <= padT + plotH) {
+        ctx.save(); ctx.setLineDash([5, 5]); ctx.strokeStyle = 'rgba(148,163,184,0.45)';
+        ctx.beginPath(); ctx.moveTo(padL, openY); ctx.lineTo(padL + plotW, openY); ctx.stroke();
+        ctx.restore();
+      }
+
+      // Gradient area fill
+      const points = hist.map((v, i) => ({
+        x: padL + (i / Math.max(1, hist.length - 1)) * plotW,
+        y: padT + plotH - ((v - min) / span) * plotH
+      }));
+      const grad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
+      grad.addColorStop(0, fillTop);
+      grad.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.beginPath();
+      ctx.moveTo(points[0].x, padT + plotH);
+      points.forEach((p) => ctx.lineTo(p.x, p.y));
+      ctx.lineTo(points[points.length - 1].x, padT + plotH);
+      ctx.closePath();
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      // Glowing rising/falling line
+      ctx.save();
+      ctx.shadowColor = accent;
+      ctx.shadowBlur = 14;
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 2.6;
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      points.forEach((p, idx) => idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
+      ctx.stroke();
+      ctx.restore();
+
+      // Live pulsing head beacon
+      const last = points[points.length - 1];
+      ctx.beginPath(); ctx.arc(last.x, last.y, 10, 0, Math.PI * 2);
+      ctx.fillStyle = isUp ? 'rgba(52,211,153,0.28)' : 'rgba(251,113,133,0.28)'; ctx.fill();
+      ctx.beginPath(); ctx.arc(last.x, last.y, 4.5, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffffff'; ctx.fill();
+      renderFullscreenChips();
     }
 
     function toggleHologram(active) {
@@ -2734,6 +3093,7 @@
       });
 
       renderWishlist();
+      renderStocksUI();
       updateBankUI();
       updateHologramVisuals();
       rebuildARPins();
@@ -2806,6 +3166,28 @@
     document.getElementById('close-ledger-btn').addEventListener('click', () => {
       uiState.ledgerOpen = false;
       document.getElementById('activity-log-box').classList.add('hidden');
+    });
+
+    document.getElementById('open-stocks-btn').addEventListener('click', () => {
+      uiState.stocksOpen = !uiState.stocksOpen;
+      if (uiState.stocksOpen) closeSidePanels('stocks');
+      document.getElementById('stocks-panel').classList.toggle('hidden', !uiState.stocksOpen);
+      renderStocksUI();
+    });
+    document.getElementById('close-stocks-btn').addEventListener('click', () => {
+      uiState.stocksOpen = false;
+      document.getElementById('stocks-panel').classList.add('hidden');
+    });
+    document.getElementById('stocks-fullscreen-btn').addEventListener('click', openFullscreenStocksAR);
+    document.getElementById('fs-close-btn').addEventListener('click', closeFullscreenStocksAR);
+    document.getElementById('fs-buy-btn').addEventListener('click', () => {
+      const tr = AuraStore.executeTrade(state, uiState.selectedSymbol, 'BUY', 1);
+      if (tr) { refreshAllUI(); showToast(`Bought 1 ${tr.symbol} @ ₹${tr.price.toFixed(2)}`); }
+    });
+    document.getElementById('fs-sell-btn').addEventListener('click', () => {
+      const tr = AuraStore.executeTrade(state, uiState.selectedSymbol, 'SELL', 1);
+      if (tr) { refreshAllUI(); showToast(`Sold 1 ${tr.symbol} @ ₹${tr.price.toFixed(2)}`); }
+      else showToast(`No ${uiState.selectedSymbol} shares left to sell`, true);
     });
 
     document.getElementById('open-bank-btn').addEventListener('click', () => {
@@ -2904,7 +3286,8 @@
       showToast('Mobile URL copied!');
     });
 
-    document.getElementById('reset-sim-btn').addEventListener('click', () => {
+    const resetBtnEl = document.getElementById('reset-sim-btn');
+    if (resetBtnEl) resetBtnEl.addEventListener('click', () => {
       state = AuraStore.resetState();
       document.getElementById('day-scrubber').value = 14;
       toggleHologram(false);
@@ -3009,7 +3392,8 @@
           syncYawPitch();
         }
       } else {
-        const moveSpeed = 2.8 * dt;
+        const moveSpeed = 3.6 * dt;
+        const vertSpeed = 2.8 * dt;
         const fwd = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
         const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
         let moved = false;
@@ -3017,9 +3401,25 @@
         if (keysPressed['KeyS'] || keysPressed['ArrowDown']) { camera.position.addScaledVector(fwd, -moveSpeed); moved = true; }
         if (keysPressed['KeyA'] || keysPressed['ArrowLeft']) { camera.position.addScaledVector(right, -moveSpeed); moved = true; }
         if (keysPressed['KeyD'] || keysPressed['ArrowRight']) { camera.position.addScaledVector(right, moveSpeed); moved = true; }
+        // Free vertical roam to explore the 1st floor (E/Space = up, Q/Shift = down)
+        if (keysPressed['KeyE'] || keysPressed['Space']) { camera.position.y += vertSpeed; moved = true; }
+        if (keysPressed['KeyQ'] || keysPressed['ShiftLeft'] || keysPressed['ShiftRight']) { camera.position.y -= vertSpeed; moved = true; }
+
+        // Smooth escalator ramp ride in Mall mode
+        if (getActiveEnv() === 'mall' && Math.abs(camera.position.x) < 0.95 && camera.position.z < -5.8 && camera.position.z > -11.4) {
+          const t = Math.max(0, Math.min(1, (-5.8 - camera.position.z) / 5.2));
+          const escFloorY = 1.72 + t * 4.28;
+          if (Math.abs(camera.position.y - escFloorY) < 1.35) {
+            camera.position.y += (escFloorY - camera.position.y) * Math.min(1, dt * 8);
+            moved = true;
+          }
+        }
+
         if (moved) {
-          camera.position.x = Math.max(-5.5, Math.min(5.5, camera.position.x));
-          camera.position.z = Math.max(-4.5, Math.min(12.5, camera.position.z));
+          // Generous barrier-free bounds across ground floor, escalator & 1st floor galleries
+          camera.position.x = Math.max(-9.8, Math.min(9.8, camera.position.x));
+          camera.position.z = Math.max(-11.4, Math.min(14.0, camera.position.z));
+          camera.position.y = Math.max(1.25, Math.min(7.2, camera.position.y));
           const look = new THREE.Vector3(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
           currentLookAt.copy(camera.position).add(look);
         }
@@ -3081,10 +3481,14 @@
       refreshAllUI();
       animate();
 
-      // Connect real-time SSE stream for cross-device updates
+      // Connect real-time SSE stream for cross-device updates & live stock ticks
       AuraStore.connectLiveSync((newState, evtType, meta) => {
         const prevEnv = state.environment;
         state = newState;
+        if (evtType === 'stock_tick') {
+          renderStocksUI();
+          return;
+        }
         if (evtType === 'env_changed' && state.environment !== prevEnv) {
           switchEnvironment(state.environment, false);
         }

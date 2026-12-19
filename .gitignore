@@ -1,4 +1,5 @@
 # Runtime demo state & local logs
+fintrix-data.json
 aura-data.json
 *.log
 __pycache__/

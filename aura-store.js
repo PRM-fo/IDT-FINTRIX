@@ -1,16 +1,15 @@
 /**
- * AURA AR — Shared State, Category Caps & Periodic Bank Sync Engine
+ * FINTRIX — Shared State, Category Caps, Stocks Portfolio & Periodic Bank Sync Engine
  * Shared by both index.html (3D WebGL AR HUD) and mobile.html (Mobile Companion).
  *
- * NOTE: The bank account feed is a client-side simulation. To connect real
- * banking data in production, replace `fetchBankFeedAdapter()` with a call to
- * your backend wrapping an authorized aggregator (e.g., RBI Account Aggregator /
- * Setu / Plaid / Salt Edge) over OAuth2.
+ * NOTE: Bank feed and stock ticker are simulated for demo purposes. To connect real
+ * data in production, wire server.py to authorized APIs (Account Aggregator / Setu /
+ * Plaid for banking; broker WebSocket / exchange feed for equities).
  */
 (function (global) {
   'use strict';
 
-  const STORAGE_KEY = 'aura_ar_state_v2';
+  const STORAGE_KEY = 'fintrix_state_v3';
 
   const ENVIRONMENTS = {
     mall: {
@@ -54,6 +53,35 @@
     { name: 'Zara Online Refund', amount: -850, category: 'Style & Apparel', mode: 'bank' }
   ];
 
+  function makeSeedHistory(base, vol, count) {
+    const arr = [];
+    let p = base;
+    for (let i = 0; i < count; i++) {
+      p = Math.max(10, Number((p * (1 + (Math.random() - 0.5) * 2 * vol)).toFixed(2)));
+      arr.push(p);
+    }
+    return arr;
+  }
+
+  function makeInitialStocks() {
+    const seeds = [
+      ['RELIANCE', 'Reliance Industries', 'NSE', 2945.5, 12, 2870.0, 0.0065],
+      ['TCS', 'Tata Consultancy', 'NSE', 4118.2, 6, 3985.0, 0.006],
+      ['INFY', 'Infosys Ltd', 'NSE', 1842.75, 18, 1790.0, 0.0075],
+      ['HDFCBANK', 'HDFC Bank', 'NSE', 1712.4, 20, 1680.0, 0.0055],
+      ['TATAMOTORS', 'Tata Motors', 'NSE', 948.6, 25, 962.0, 0.0095],
+      ['ZOMATO', 'Zomato Ltd', 'NSE', 268.3, 80, 241.0, 0.012]
+    ];
+    return seeds.map(([symbol, name, exchange, price, shares, avgBuy, volatility]) => {
+      const history = makeSeedHistory(price, volatility, 36);
+      const cur = history[history.length - 1];
+      return {
+        symbol, name, exchange, price: cur, openPrice: cur,
+        prevPrice: history[history.length - 2] || cur, shares, avgBuy, volatility, history
+      };
+    });
+  }
+
   function createInitialState() {
     const now = Date.now();
     const intervalHours = 3;
@@ -64,6 +92,12 @@
       savingsGoal: 25000,
       currentDay: 14,
       wishlist: [],
+      stocks: makeInitialStocks(),
+      trades: [
+        { id: 'tr-seed-1', symbol: 'RELIANCE', side: 'BUY', shares: 2, price: 2912.4, total: 5824.8, time: '11:05 AM', timestamp: now - 140 * 60 * 1000 },
+        { id: 'tr-seed-2', symbol: 'ZOMATO', side: 'BUY', shares: 30, price: 259.8, total: 7794.0, time: '10:30 AM', timestamp: now - 175 * 60 * 1000 },
+        { id: 'tr-seed-3', symbol: 'TATAMOTORS', side: 'SELL', shares: 5, price: 954.1, total: 4770.5, time: '09:42 AM', timestamp: now - 220 * 60 * 1000 }
+      ],
       transactions: [
         {
           id: 'tx-seed-1',
@@ -136,6 +170,10 @@
       if (!parsed || !parsed.bank || !Array.isArray(parsed.transactions)) {
         return createInitialState();
       }
+      if (!Array.isArray(parsed.stocks) || !parsed.stocks.length) {
+        parsed.stocks = makeInitialStocks();
+      }
+      if (!Array.isArray(parsed.trades)) parsed.trades = [];
       return parsed;
     } catch (_) {
       return createInitialState();
@@ -253,7 +291,55 @@
   }
 
   function getSessionSpend(state) {
-    return state.transactions.reduce((sum, tx) => sum + Number(tx.amount || 0), 0);
+    return state.transactions
+      .filter((tx) => tx.source !== 'trade')
+      .reduce((sum, tx) => sum + Number(tx.amount || 0), 0);
+  }
+
+  function getPortfolioSummary(state) {
+    const stocks = Array.isArray(state.stocks) ? state.stocks : [];
+    let invested = 0;
+    let value = 0;
+    let dayOpen = 0;
+    stocks.forEach((s) => {
+      invested += Number(s.shares || 0) * Number(s.avgBuy || 0);
+      value += Number(s.shares || 0) * Number(s.price || 0);
+      dayOpen += Number(s.shares || 0) * Number(s.openPrice || s.price || 0);
+    });
+    const pnl = value - invested;
+    const pnlPct = invested > 0 ? (pnl / invested) * 100 : 0;
+    const dayChange = value - dayOpen;
+    const dayPct = dayOpen > 0 ? (dayChange / dayOpen) * 100 : 0;
+    return { invested, value, pnl, pnlPct, dayChange, dayPct };
+  }
+
+  function executeTrade(state, symbol, side, shares) {
+    const qty = Math.max(1, Math.floor(Number(shares) || 1));
+    const stock = (state.stocks || []).find((s) => s.symbol === symbol);
+    if (!stock) return null;
+    const dir = side === 'SELL' ? 'SELL' : 'BUY';
+    if (dir === 'SELL' && stock.shares < qty) return null;
+
+    const px = Number(stock.price);
+    const total = Number((px * qty).toFixed(2));
+    if (dir === 'BUY') {
+      const oldCost = stock.shares * stock.avgBuy;
+      const newShares = stock.shares + qty;
+      stock.avgBuy = Number(((oldCost + total) / Math.max(1, newShares)).toFixed(2));
+      stock.shares = newShares;
+      state.bank.syncedAccountBalance = Math.max(0, Math.round(state.bank.syncedAccountBalance - total));
+    } else {
+      stock.shares -= qty;
+      state.bank.syncedAccountBalance = Math.round(state.bank.syncedAccountBalance + total);
+    }
+
+    const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const trade = { id: `tr-${Date.now()}`, symbol, side: dir, shares: qty, price: px, total, time: timeStr, timestamp: Date.now() };
+    state.trades = state.trades || [];
+    state.trades.unshift(trade);
+    saveState(state);
+    postApi('/api/trade', { symbol, side: dir, shares: qty });
+    return trade;
   }
 
   function getPendingSpend(state) {
@@ -271,6 +357,7 @@
       Transport: state.baselineCategoryTotals.Transport
     };
     state.transactions.forEach((tx) => {
+      if (tx.source === 'trade') return;
       const key = CATEGORY_KEY_MAP[tx.category] || 'Transport';
       totals[key] += Number(tx.amount || 0);
     });
@@ -510,6 +597,8 @@
     saveState,
     resetState,
     getSessionSpend,
+    getPortfolioSummary,
+    executeTrade,
     getPendingSpend,
     getCategoryTotals,
     getCategorySpentByName,

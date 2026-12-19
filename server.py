@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
 """
-AURA AR — Real-Time Cross-Device Sync Server (Zero External Dependencies)
+FINTRIX — Real-Time Cross-Device Sync Server (Zero External Dependencies)
 Serves index.html (3D AR Simulation), mobile.html (Live Companion Site),
-and broadcasts transactions/bank sync/wishlist state over Server-Sent Events (SSE)
-to every connected device on your network.
+and broadcasts transactions, bank sync, wishlist, and REAL-TIME stock/trade ticks
+over Server-Sent Events (SSE) to every connected device on your network.
 
 Run: python3 server.py [--port 8000] [--host 0.0.0.0]
 """
 import argparse
 import json
-import mimetypes
 import os
 import queue
+import random
 import socket
 import threading
 import time
@@ -19,15 +19,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DATA_FILE = os.path.join(BASE_DIR, 'aura-data.json')
-
-CATEGORY_KEY_MAP = {
-    'Style & Apparel': 'Apparel',
-    'Electronics': 'Tech',
-    'Dining & Cafes': 'Dining',
-    'Groceries': 'Groceries',
-    'Transport': 'Transport',
-}
+DATA_FILE = os.path.join(BASE_DIR, 'fintrix-data.json')
 
 SIMULATED_BANK_EVENTS = [
     {'name': 'Swiggy Instamart Auto-Debit', 'amount': 345, 'category': 'Groceries'},
@@ -47,9 +39,47 @@ def fmt_time():
     return time.strftime('%I:%M %p').lstrip('0')
 
 
+def make_seed_history(base_price, volatility=0.008, points=36):
+    hist = []
+    p = base_price * (1 - random.uniform(-0.015, 0.015))
+    for _ in range(points):
+        p = max(10.0, p * (1 + random.uniform(-volatility, volatility)))
+        hist.append(round(p, 2))
+    return hist
+
+
+def make_initial_stocks():
+    seeds = [
+        ('RELIANCE', 'Reliance Industries', 'NSE', 2945.50, 12, 2870.00, 0.0065),
+        ('TCS', 'Tata Consultancy', 'NSE', 4118.20, 6, 3985.00, 0.006),
+        ('INFY', 'Infosys Ltd', 'NSE', 1842.75, 18, 1790.00, 0.0075),
+        ('HDFCBANK', 'HDFC Bank', 'NSE', 1712.40, 20, 1680.00, 0.0055),
+        ('TATAMOTORS', 'Tata Motors', 'NSE', 948.60, 25, 962.00, 0.0095),
+        ('ZOMATO', 'Zomato Ltd', 'NSE', 268.30, 80, 241.00, 0.012),
+    ]
+    out = []
+    for sym, name, ex, price, qty, avg, vol in seeds:
+        hist = make_seed_history(price, vol, 40)
+        cur = hist[-1]
+        out.append({
+            'symbol': sym,
+            'name': name,
+            'exchange': ex,
+            'price': cur,
+            'openPrice': round(cur * (1 - random.uniform(-0.012, 0.012)), 2),
+            'prevPrice': hist[-2],
+            'shares': qty,
+            'avgBuy': avg,
+            'volatility': vol,
+            'history': hist,
+        })
+    return out
+
+
 def make_initial_state():
     t = now_ms()
     interval_hours = 3
+    stocks = make_initial_stocks()
     return {
         'environment': 'mall',
         'mallAllowance': 20000,
@@ -99,6 +129,39 @@ def make_initial_state():
                 'syncStatus': 'synced',
             },
         ],
+        'stocks': stocks,
+        'trades': [
+            {
+                'id': 'tr-seed-1',
+                'symbol': 'RELIANCE',
+                'side': 'BUY',
+                'shares': 2,
+                'price': 2912.40,
+                'total': 5824.80,
+                'time': '11:05 AM',
+                'timestamp': t - 140 * 60 * 1000,
+            },
+            {
+                'id': 'tr-seed-2',
+                'symbol': 'ZOMATO',
+                'side': 'BUY',
+                'shares': 30,
+                'price': 259.80,
+                'total': 7794.00,
+                'time': '10:30 AM',
+                'timestamp': t - 175 * 60 * 1000,
+            },
+            {
+                'id': 'tr-seed-3',
+                'symbol': 'TATAMOTORS',
+                'side': 'SELL',
+                'shares': 5,
+                'price': 954.10,
+                'total': 4770.50,
+                'time': '09:42 AM',
+                'timestamp': t - 220 * 60 * 1000,
+            },
+        ],
         'bank': {
             'bankName': 'HDFC Bank (Simulated Feed)',
             'accountMask': '•••• 4821',
@@ -127,6 +190,10 @@ def load_state():
             with open(DATA_FILE, 'r', encoding='utf-8') as f:
                 data = json.load(f)
                 if isinstance(data, dict) and 'transactions' in data and 'bank' in data:
+                    if 'stocks' not in data or not data['stocks']:
+                        data['stocks'] = make_initial_stocks()
+                    if 'trades' not in data:
+                        data['trades'] = []
                     return data
         except Exception:
             pass
@@ -225,6 +292,35 @@ def run_bank_sync(inject_external=True):
     }
 
 
+def stock_ticker_loop():
+    """Ticks all stock prices every 2 seconds and broadcasts live SSE updates."""
+    ticks = 0
+    while True:
+        time.sleep(2.0)
+        ticks += 1
+        with LOCK:
+            for st in STATE.get('stocks', []):
+                vol = float(st.get('volatility', 0.007))
+                # Gentle mean-reversion + momentum drift so charts look authentic
+                open_p = float(st.get('openPrice', st['price']))
+                cur = float(st['price'])
+                drift = (open_p - cur) / max(open_p, 1.0) * 0.04
+                shock = random.gauss(0, vol * 0.72)
+                nxt = max(10.0, round(cur * (1 + drift + shock), 2))
+                st['prevPrice'] = cur
+                st['price'] = nxt
+                hist = st.get('history', [])
+                hist.append(nxt)
+                if len(hist) > 60:
+                    hist = hist[-60:]
+                st['history'] = hist
+            has_clients = len(SUBSCRIBERS) > 0
+            if ticks % 15 == 0:
+                save_state(STATE)
+        if has_clients:
+            broadcast_state('stock_tick', None)
+
+
 def auto_sync_loop():
     """Background thread enforcing scheduled 3h/5h bank refresh even with no desktop open."""
     while True:
@@ -240,12 +336,11 @@ def auto_sync_loop():
             broadcast_state('bank_sync', meta)
 
 
-class AuraHandler(SimpleHTTPRequestHandler):
+class FintrixHandler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=BASE_DIR, **kwargs)
 
     def log_message(self, fmt, *args):
-        # Quiet clean logging
         pass
 
     def _send_json(self, obj, status=200):
@@ -302,7 +397,7 @@ class AuraHandler(SimpleHTTPRequestHandler):
             self.send_header('Access-Control-Allow-Origin', '*')
             self.end_headers()
 
-            q = queue.Queue(maxsize=32)
+            q = queue.Queue(maxsize=48)
             with LOCK:
                 SUBSCRIBERS.add(q)
                 init_payload = {
@@ -310,7 +405,6 @@ class AuraHandler(SimpleHTTPRequestHandler):
                     'state': STATE,
                     'clients': len(SUBSCRIBERS),
                 }
-            # Notify everyone else about updated device count
             broadcast_state('clients', None)
             try:
                 self.wfile.write(f"data: {json.dumps(init_payload)}\n\n".encode('utf-8'))
@@ -364,6 +458,53 @@ class AuraHandler(SimpleHTTPRequestHandler):
                 save_state(STATE)
             broadcast_state('tx_added', {'tx': tx})
             return self._send_json({'ok': True, 'tx': tx, 'state': STATE})
+
+        if path == '/api/trade':
+            symbol = str(body.get('symbol') or '').upper()
+            side = 'SELL' if str(body.get('side') or '').upper() == 'SELL' else 'BUY'
+            qty = max(1, int(body.get('shares') or 1))
+            with LOCK:
+                stock = next((s for s in STATE.get('stocks', []) if s['symbol'] == symbol), None)
+                if not stock:
+                    return self._send_json({'error': 'Stock not found'}, 404)
+                if side == 'SELL' and stock['shares'] < qty:
+                    return self._send_json({'error': 'Insufficient shares'}, 400)
+                px = float(stock['price'])
+                total = round(px * qty, 2)
+                if side == 'BUY':
+                    old_cost = stock['shares'] * stock['avgBuy']
+                    new_shares = stock['shares'] + qty
+                    stock['avgBuy'] = round((old_cost + total) / max(1, new_shares), 2)
+                    stock['shares'] = new_shares
+                    STATE['bank']['syncedAccountBalance'] = max(0, round(STATE['bank']['syncedAccountBalance'] - total))
+                else:
+                    stock['shares'] -= qty
+                    STATE['bank']['syncedAccountBalance'] = round(STATE['bank']['syncedAccountBalance'] + total)
+                trade = {
+                    'id': f"tr-{now_ms()}-{int(time.time() * 1000) % 1000}",
+                    'symbol': symbol,
+                    'side': side,
+                    'shares': qty,
+                    'price': px,
+                    'total': total,
+                    'time': fmt_time(),
+                    'timestamp': now_ms(),
+                }
+                STATE['trades'].insert(0, trade)
+                STATE['transactions'].insert(0, {
+                    'id': f"tx-tr-{now_ms()}",
+                    'name': f"{side} {qty} {symbol} @ ₹{px:,.2f}",
+                    'amount': round(total) if side == 'BUY' else -round(total),
+                    'category': 'Investments',
+                    'time': fmt_time(),
+                    'timestamp': now_ms(),
+                    'source': 'trade',
+                    'syncStatus': 'synced',
+                })
+                STATE['version'] = STATE.get('version', 1) + 1
+                save_state(STATE)
+            broadcast_state('trade_executed', {'trade': trade})
+            return self._send_json({'ok': True, 'trade': trade, 'state': STATE})
 
         if path == '/api/wishlist/add':
             with LOCK:
@@ -444,12 +585,12 @@ def main():
     args = parser.parse_args()
     SERVER_PORT = args.port
 
-    t = threading.Thread(target=auto_sync_loop, daemon=True)
-    t.start()
+    threading.Thread(target=auto_sync_loop, daemon=True).start()
+    threading.Thread(target=stock_ticker_loop, daemon=True).start()
 
-    server = ThreadingHTTPServer((args.host, args.port), AuraHandler)
+    server = ThreadingHTTPServer((args.host, args.port), FintrixHandler)
     lan_ip = get_lan_ip()
-    print(f"AURA AR Live Sync Server running:")
+    print("FINTRIX Live Sync Server running:")
     print(f"  Desktop 3D Sim : http://127.0.0.1:{args.port}/")
     print(f"  Mobile Tracker : http://127.0.0.1:{args.port}/mobile.html")
     print(f"  On Your Phone  : http://{lan_ip}:{args.port}/mobile.html (same Wi-Fi)")
