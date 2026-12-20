@@ -528,49 +528,95 @@
     return { invested, value, pnl, pnlPct, dayChange, dayPct };
   }
 
-  function getCategoryTotals(state) {
-    const base = state.baselineCategoryTotals || { Apparel: 0, Tech: 0, Dining: 0, Groceries: 0, Transport: 0 };
-    const totals = { Apparel: base.Apparel, Tech: base.Tech, Dining: base.Dining, Groceries: base.Groceries, Transport: base.Transport };
+  function getCategoryTotals(state, env) {
+    const includeBaseline = !env;
+    const resetAt = env && state && state.allowancesResetAt ? Number(state.allowancesResetAt) : 0;
+    const base = includeBaseline
+      ? (state.baselineCategoryTotals || { Apparel: 0, Tech: 0, Dining: 0, Groceries: 0, Transport: 0 })
+      : { Apparel: 0, Tech: 0, Dining: 0, Groceries: 0, Transport: 0 };
+    const totals = {
+      Apparel: Number(base.Apparel) || 0,
+      Tech: Number(base.Tech) || 0,
+      Dining: Number(base.Dining) || 0,
+      Groceries: Number(base.Groceries) || 0,
+      Transport: Number(base.Transport) || 0
+    };
     (state.transactions || []).forEach((tx) => {
       if (tx.source === 'trade') return;
-      const key = CATEGORY_KEY_MAP[tx.category] || 'Transport';
-      totals[key] += Number(tx.amount || 0);
+      if (resetAt && Number(tx.timestamp || 0) <= resetAt) return;
+      if (env === 'street' && tx.source !== 'street') return;
+      if (env === 'mall' && tx.source === 'street') return;
+      const amt = Number(tx.amount);
+      if (!Number.isFinite(amt)) return;
+      const key = CATEGORY_KEY_MAP[tx.category];
+      if (!key) return;
+      totals[key] += amt;
     });
     return totals;
   }
 
-  function getCategorySpentByName(state, categoryName) {
-    const totals = getCategoryTotals(state);
-    return totals[CATEGORY_KEY_MAP[categoryName] || 'Transport'] || 0;
+  function getCategorySpentByName(state, categoryName, env) {
+    const key = CATEGORY_KEY_MAP[categoryName];
+    if (!key) return null;
+    const totals = getCategoryTotals(state, env);
+    return Number.isFinite(totals[key]) ? totals[key] : 0;
   }
 
-  function getCategoryRemaining(state, categoryName) {
-    return (CATEGORY_CAPS[categoryName] || 10000) - getCategorySpentByName(state, categoryName);
+  function getCategoryRemaining(state, categoryName, env) {
+    const cap = Object.prototype.hasOwnProperty.call(CATEGORY_CAPS, categoryName)
+      ? Number(CATEGORY_CAPS[categoryName])
+      : null;
+    if (cap === null || !Number.isFinite(cap)) return null;
+    const spent = getCategorySpentByName(state, categoryName, env);
+    return spent === null ? null : cap - spent;
   }
 
-  function evaluatePurchase(state, amount, category) {
-    const numAmount = Number(amount) || 0;
-    const activeEnv = (state && state.environment) === 'street' ? 'street' : 'mall';
-    const allowanceLimit = getAllowanceLimit(state, activeEnv);
+  function evaluatePurchase(state, amount, category, env) {
+    const numAmount = Number(amount);
+    const activeEnv = (env || (state && state.environment)) === 'street' ? 'street' : 'mall';
+    const rawLimit = getAllowanceLimit(state, activeEnv);
+    const hasValidAmount = Number.isFinite(numAmount) && numAmount >= 0;
+    const hasValidLimit = Number.isFinite(rawLimit);
     const currentSpent = getSessionSpend(state, activeEnv);
-    const projectedSpent = currentSpent + numAmount;
-    const allowanceRemaining = allowanceLimit - currentSpent;
-    const crossesAllowance = projectedSpent > allowanceLimit;
-    const allowanceOverage = Math.max(0, projectedSpent - allowanceLimit);
+    const hasValidSpent = Number.isFinite(currentSpent);
 
-    const categoryCap = CATEGORY_CAPS[category] || 10000;
-    const categorySpent = getCategorySpentByName(state, category);
-    const categoryRemaining = categoryCap - categorySpent;
-    const crossesCategoryCap = categorySpent + numAmount > categoryCap;
-    const categoryOverage = Math.max(0, categorySpent + numAmount - categoryCap);
+    const hasAllowanceData = hasValidAmount && hasValidLimit && hasValidSpent;
+    const allowanceRemaining = hasAllowanceData ? rawLimit - currentSpent : null;
+    const projectedSpent = hasAllowanceData ? currentSpent + numAmount : null;
+    const crossesAllowance = hasAllowanceData ? numAmount > allowanceRemaining : false;
+    const allowanceOverage = crossesAllowance ? numAmount - allowanceRemaining : 0;
+
+    const rawCatCap = Object.prototype.hasOwnProperty.call(CATEGORY_CAPS, category)
+      ? Number(CATEGORY_CAPS[category])
+      : null;
+    const hasValidCatCap = rawCatCap !== null && Number.isFinite(rawCatCap);
+    const categorySpent = hasValidCatCap ? getCategorySpentByName(state, category, activeEnv) : null;
+    const hasCategoryData = hasValidAmount && hasValidCatCap && categorySpent !== null && Number.isFinite(categorySpent);
+    const categoryRemaining = hasCategoryData ? rawCatCap - categorySpent : null;
+    const crossesCategoryCap = hasCategoryData ? numAmount > categoryRemaining : false;
+    const categoryOverage = crossesCategoryCap ? numAmount - categoryRemaining : 0;
+
+    const isUnknown = !hasAllowanceData && !hasCategoryData;
 
     return {
-      amount: numAmount, category, currentSpent, projectedSpent,
-      allowanceLimit, allowanceRemaining, crossesAllowance, allowanceOverage,
-      categoryCap, categorySpent, categoryRemaining, crossesCategoryCap, categoryOverage,
+      env: activeEnv,
+      amount: hasValidAmount ? numAmount : 0,
+      category,
+      currentSpent: hasValidSpent ? currentSpent : 0,
+      projectedSpent: projectedSpent ?? 0,
+      allowanceLimit: hasValidLimit ? rawLimit : null,
+      allowanceRemaining,
+      crossesAllowance,
+      allowanceOverage,
+      categoryCap: hasValidCatCap ? rawCatCap : null,
+      categorySpent,
+      categoryRemaining,
+      crossesCategoryCap,
+      categoryOverage,
+      isUnknown,
       requiresDoubleConfirm: crossesAllowance || crossesCategoryCap,
-      workHours: Math.max(0.2, numAmount / 740).toFixed(1),
-      emi3Month: Math.round(numAmount / 3)
+      workHours: hasValidAmount ? Math.max(0.2, numAmount / 740).toFixed(1) : '—',
+      emi3Month: hasValidAmount ? Math.round(numAmount / 3) : 0
     };
   }
 

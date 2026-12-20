@@ -2391,7 +2391,23 @@
       Object.keys(arPinEls).forEach((k) => delete arPinEls[k]);
       const envCfg = ENV_CONFIG[getActiveEnv()];
       Object.values(envCfg.hotspots).forEach((h) => {
-        const evalRes = h.type !== 'projector' ? AuraStore.evaluatePurchase(state, h.price, h.category) : null;
+        const evalRes = h.type !== 'projector' ? AuraStore.evaluatePurchase(state, h.price, h.category, getActiveEnv()) : null;
+        if (evalRes) {
+          console.debug('[FINTRIX Affordability]', {
+            env: evalRes.env,
+            item: h.title,
+            price: evalRes.amount,
+            allowanceRemaining: evalRes.allowanceRemaining,
+            category: h.category,
+            categoryCap: evalRes.categoryCap,
+            categorySpent: evalRes.categorySpent,
+            categoryRemaining: evalRes.categoryRemaining,
+            overAllowance: evalRes.crossesAllowance,
+            overCategory: evalRes.crossesCategoryCap,
+            unknown: evalRes.isUnknown,
+            red: evalRes.requiresDoubleConfirm
+          });
+        }
         const isWarn = evalRes && evalRes.requiresDoubleConfirm;
         const btn = document.createElement('button');
         btn.className = isWarn
@@ -2579,7 +2595,7 @@
           populateSpatialCallout(activeKey);
         }
         const info = envCfg.hotspots[activeKey];
-        const isWarn = info.type !== 'projector' && AuraStore.evaluatePurchase(state, info.price, info.category).requiresDoubleConfirm;
+        const isWarn = info.type !== 'projector' && AuraStore.evaluatePurchase(state, info.price, info.category, env).requiresDoubleConfirm;
         gazeReticleEl.classList.add('active-target');
         gazeReticleEl.classList.toggle('warn-target', isWarn);
         spatialCalloutEl.classList.remove('hidden-tag');
@@ -2643,22 +2659,33 @@
       }
 
       wishBtn.classList.remove('hidden');
-      const ev = AuraStore.evaluatePurchase(state, info.price, info.category);
+      const ev = AuraStore.evaluatePurchase(state, info.price, info.category, getActiveEnv());
       const activeLimit = AuraStore.getAllowanceLimit(state, getActiveEnv());
       const pct = activeLimit > 0 ? ((info.price / activeLimit) * 100).toFixed(1) : '—';
       priceEl.textContent = AuraStore.formatINR(info.price);
       document.getElementById('callout-impact').textContent = `-${pct}% of cap`;
 
-      if (ev.requiresDoubleConfirm) {
+      if (ev.isUnknown) {
+        card.className = 'ar-glass rounded-2xl p-3 w-72 sm:w-80 text-left relative';
+        badge.className = 'inline-block text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-slate-700/60 text-slate-200 border border-slate-500/40 mb-1';
+        badge.textContent = info.badge;
+        priceEl.className = 'mono text-base font-bold text-slate-200';
+        document.getElementById('callout-friction-label').textContent = 'Budget Status';
+        document.getElementById('callout-friction-value').textContent = 'Unknown';
+        document.getElementById('callout-desc').textContent = 'Allowance or category budget unavailable.';
+        actionBtn.className = 'flex-1 py-1.5 px-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-emerald-500 text-slate-950 font-bold text-xs cursor-pointer';
+      } else if (ev.requiresDoubleConfirm) {
         card.className = 'ar-glass-danger rounded-2xl p-3 w-72 sm:w-80 text-left relative';
         badge.className = 'inline-block text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-rose-500/25 text-rose-200 border border-rose-400/50 mb-1';
         badge.textContent = `⚠ DOUBLE-CONFIRM GUARD • ${info.category.toUpperCase()}`;
         priceEl.className = 'mono text-base font-bold text-rose-300';
         const over = Math.max(ev.allowanceOverage, ev.categoryOverage);
-        document.getElementById('callout-friction-label').textContent = 'Crosses Cap By';
+        const catLeftTxt = ev.categoryRemaining !== null ? AuraStore.formatINR(Math.max(0, ev.categoryRemaining)) : '—';
+        const alLeftTxt = ev.allowanceRemaining !== null ? AuraStore.formatINR(Math.max(0, ev.allowanceRemaining)) : '—';
+        document.getElementById('callout-friction-label').textContent = ev.crossesCategoryCap && !ev.crossesAllowance ? 'Crosses Cat. Cap By' : 'Crosses Cap By';
         document.getElementById('callout-friction-value').textContent = `+${AuraStore.formatINR(over)} (${ev.workHours}h)`;
         document.getElementById('callout-desc').textContent =
-          `Cat. cap left: ${AuraStore.formatINR(Math.max(0, ev.categoryRemaining))} • Allowance left: ${AuraStore.formatINR(Math.max(0, ev.allowanceRemaining))}. 2-step confirm required.`;
+          `Cat. cap left: ${catLeftTxt} • Allowance left: ${alLeftTxt}. 2-step confirm required.`;
         actionBtn.className = 'flex-1 py-1.5 px-2.5 rounded-xl bg-gradient-to-r from-rose-500 to-amber-500 text-slate-950 font-bold text-xs cursor-pointer';
       } else {
         card.className = 'ar-glass rounded-2xl p-3 w-72 sm:w-80 text-left relative';
@@ -2667,9 +2694,10 @@
         priceEl.className = 'mono text-base font-bold text-emerald-300';
         document.getElementById('callout-friction-label').textContent = 'Work-Time Friction';
         document.getElementById('callout-friction-value').textContent = `${ev.workHours} hrs`;
-        const afterRem = Math.max(0, ev.allowanceRemaining - info.price);
+        const afterRem = ev.allowanceRemaining !== null ? Math.max(0, ev.allowanceRemaining - info.price) : 0;
+        const afterCat = ev.categoryRemaining !== null ? Math.max(0, ev.categoryRemaining - info.price) : null;
         document.getElementById('callout-desc').textContent =
-          `Leaves ${AuraStore.formatINR(afterRem)} in allowance (${AuraStore.formatINR(Math.max(0, ev.categoryRemaining - info.price))} in ${info.category}).`;
+          `Leaves ${AuraStore.formatINR(afterRem)} in allowance${afterCat !== null ? ` (${AuraStore.formatINR(afterCat)} in ${info.category})` : ''}.`;
         actionBtn.className = 'flex-1 py-1.5 px-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-emerald-500 text-slate-950 font-bold text-xs cursor-pointer';
       }
     }
@@ -3244,7 +3272,8 @@
       updateBankUI();
       updateHologramVisuals();
       rebuildARPins();
-      if (uiState.hoveredItemKey) populateSpatialCallout(uiState.hoveredItemKey);
+      const activeCalloutKey = uiState.lockedItemKey || uiState.hoveredItemKey;
+      if (activeCalloutKey) populateSpatialCallout(activeCalloutKey);
     }
 
     let toastTimer = null;
