@@ -137,7 +137,7 @@
           <span id="m-fb-google-db" class="mono text-cyan-300/90 truncate text-[9px]">—</span>
         </div>
         <p class="text-[10px] text-slate-400 pt-0.5 leading-snug">
-          Android sync linked. Sign in with Supabase above to open Mobile.
+          Google session linked for Android sync. If Supabase sign-in failed above, fix the setting and tap Continue with Google again.
         </p>
       </div>
 
@@ -351,7 +351,7 @@
           clearGoogleErr();
           gBtn.disabled = true;
           const prevLabel = gLabel.textContent;
-          gLabel.textContent = 'Connecting Google…';
+          gLabel.textContent = 'Signing in with Google…';
           try {
             if (!window.FintrixFirebase.isConfigured()) {
               const msg = `Missing Firebase config: ${window.FintrixFirebase.getMissingKeys().join(', ')}`;
@@ -359,7 +359,20 @@
               showGoogleErr(msg);
               return;
             }
-            await window.FintrixFirebase.signInWithGoogle();
+            const fbRes = await window.FintrixFirebase.signInWithGoogleCredential();
+            if (!fbRes || !fbRes.idToken) {
+              const msg = 'Google sign-in succeeded in Firebase, but no Google ID token was returned for Supabase.';
+              console.error('[FintrixFirebase]', msg);
+              showGoogleErr(msg);
+              return;
+            }
+            gLabel.textContent = 'Starting FINTRIX session…';
+            const sbRes = await AuraStore.signInWithGoogleIdToken(fbRes.idToken);
+            if (sbRes && sbRes.error) {
+              showGoogleErr(sbRes.error);
+              return;
+            }
+            window.location.href = './mobile.html';
           } catch (err) {
             const code = err && err.code ? err.code : '';
             if (code) console.error('[FintrixFirebase] Mobile login error code:', code, err);
@@ -369,16 +382,18 @@
             showGoogleErr(msg);
           } finally {
             gBtn.disabled = false;
-            if (!window.FintrixFirebase.getCurrentUser()) gLabel.textContent = prevLabel;
+            gLabel.textContent = window.FintrixFirebase.getCurrentUser()
+              ? 'Switch Google Account'
+              : 'Continue with Google';
           }
         });
 
         gSignOut.addEventListener('click', async () => {
           clearGoogleErr();
           try {
-            await window.FintrixFirebase.signOutFromFintrix();
+            await AuraStore.logout(false);
           } catch (err) {
-            showGoogleErr((err && err.message) || 'Failed to sign out of Google.');
+            showGoogleErr((err && err.message) || 'Failed to sign out.');
           }
         });
       };

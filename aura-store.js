@@ -205,6 +205,41 @@
     return { user: data.user ? formatUser(data.user) : null, needsEmailConfirm: true };
   }
 
+  function formatGoogleIdTokenError(err) {
+    const raw = (err && err.message) ? err.message : String(err || 'Supabase Google sign-in failed.');
+    const lower = raw.toLowerCase();
+    if (lower.includes('not enabled') || lower.includes('unsupported provider')) {
+      return `Supabase Google provider is disabled (${raw}). Fix: Supabase Dashboard → Authentication → Sign In / Providers → Google → toggle ON.`;
+    }
+    if (lower.includes('nonce')) {
+      return `Supabase rejected the Firebase Google token nonce (${raw}). Fix: Supabase Dashboard → Authentication → Sign In / Providers → Google → enable "Skip nonce check".`;
+    }
+    if (lower.includes('audience') || lower.includes('client_id') || lower.includes('client id') || lower.includes('invalid id token') || lower.includes('bad id token')) {
+      return `Google Client ID is not authorized in Supabase (${raw}). Fix: Supabase Dashboard → Authentication → Sign In / Providers → Google → add the Web OAuth Client ID from Google Cloud project gen-lang-client-0603982153 to "Client IDs".`;
+    }
+    return `Supabase Google sign-in failed: ${raw}. Check Supabase Dashboard → Authentication → Sign In / Providers → Google (enabled, Web Client ID added, and "Skip nonce check" ON).`;
+  }
+
+  async function signInWithGoogleIdToken(idToken) {
+    const client = getClient();
+    if (!client) return { error: 'Supabase client not loaded.' };
+    if (!idToken) {
+      return { error: 'Firebase Google sign-in did not return an ID token (GoogleAuthProvider.credentialFromResult(result).idToken was empty).' };
+    }
+    const { data, error } = await client.auth.signInWithIdToken({
+      provider: 'google',
+      token: idToken
+    });
+    if (error) {
+      console.error('[AuraStore] signInWithIdToken failed:', error);
+      return { error: formatGoogleIdTokenError(error), rawError: error.message };
+    }
+    currentUser = data.user;
+    await fetchAndHydrateState(true);
+    isLiveBackend = true;
+    return { user: formatUser(data.user), state: loadState() };
+  }
+
   function formatUser(u) {
     if (!u) return null;
     return {
@@ -229,7 +264,7 @@
     return formatUser(currentUser);
   }
 
-  async function logout() {
+  async function logout(shouldRedirect = true) {
     const client = getClient();
     if (realtimeChannel && client) {
       try { await client.removeChannel(realtimeChannel); } catch (_) {}
@@ -242,10 +277,15 @@
     if (client) {
       try { await client.auth.signOut(); } catch (_) {}
     }
+    if (global.FintrixFirebase && typeof global.FintrixFirebase.signOutFromFintrix === 'function') {
+      try { await global.FintrixFirebase.signOutFromFintrix(); } catch (_) {}
+    }
     currentUser = null;
     isLiveBackend = false;
     clearLocalCache();
-    global.location.href = isMobileRoute() ? './mobile-login.html' : './login.html';
+    if (shouldRedirect) {
+      global.location.href = isMobileRoute() ? './mobile-login.html' : './login.html';
+    }
   }
 
   // --- First-Login Starter Data Seed (Strict RLS — runs as the signed-in user) ---
@@ -768,7 +808,7 @@
     addTransaction, addWishlistItem, removeWishlistItem,
     setBankInterval, setEnvironment, setDay, performBankSync,
     connectLiveSync, fetchServerInfo,
-    ensureAuth, signIn, signUp, logout, onUpdate, getSyncStatus,
+    ensureAuth, signIn, signUp, signInWithGoogleIdToken, logout, onUpdate, getSyncStatus,
     formatCountdown, formatINR, formatRelativeTime, getTotalsForDay
   };
 })(window);

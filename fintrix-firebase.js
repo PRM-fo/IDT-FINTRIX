@@ -204,12 +204,14 @@ function formatFirebaseAuthError(err) {
   }
 }
 
-async function signInWithFintrixGoogle() {
+async function signInWithFintrixGoogleCredential() {
   try {
     const { auth } = ensureReady();
     emitStatus({ state: 'syncing', lastError: null });
     const provider = new GoogleAuthProvider();
     const result = await signInWithPopup(auth, provider);
+    const credential = GoogleAuthProvider.credentialFromResult(result);
+    const idToken = credential && credential.idToken ? credential.idToken : null;
     currentUser = result.user;
     emitStatus({
       state: 'connected',
@@ -217,7 +219,7 @@ async function signInWithFintrixGoogle() {
       email: currentUser.email,
       lastError: null
     });
-    return currentUser;
+    return { user: currentUser, idToken };
   } catch (err) {
     const msg = formatFirebaseAuthError(err);
     console.error('[FintrixFirebase] signInWithFintrixGoogle failed:', (err && err.code) || 'unknown', err);
@@ -226,6 +228,11 @@ async function signInWithFintrixGoogle() {
     if (err && err.code) wrapped.code = err.code;
     throw wrapped;
   }
+}
+
+async function signInWithFintrixGoogle() {
+  const { user } = await signInWithFintrixGoogleCredential();
+  return user;
 }
 
 async function signOutFromFintrix() {
@@ -483,6 +490,7 @@ window.FintrixFirebase = {
   subscribeSyncStatus,
   normalizeFintrixCategory,
   getAuthErrorMessage: formatFirebaseAuthError,
+  signInWithGoogleCredential: signInWithFintrixGoogleCredential,
   signInWithGoogle: signInWithFintrixGoogle,
   signInWithFintrixGoogle,
   signOutGoogle: signOutFromFintrix,
