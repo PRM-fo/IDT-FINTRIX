@@ -31,11 +31,13 @@ import {
   serverTimestamp,
   setDoc,
   updateDoc,
-  where
+  where,
+  writeBatch
 } from 'https://www.gstatic.com/firebasejs/11.1.0/firebase-firestore.js';
 
 const FINTRIX_APP_NAME = 'fintrix';
 const OPENING_BALANCE_DOC_ID = 'web-opening-balance';
+const PENDING_WEB_TRADES_KEY = 'fintrix_pending_web_trades_v1';
 const MAX_MONETARY_AMOUNT = 10_000_000;
 const MAX_GOAL_AMOUNT = 100_000_000;
 const MIN_BALANCE = -10_000_000;
@@ -90,6 +92,7 @@ let cachedApp = null;
 let cachedAuth = null;
 let cachedDb = null;
 let txUnsub = null;
+let tradeUnsub = null;
 let currentUser = null;
 const authListeners = new Set();
 const statusListeners = new Set();
@@ -244,6 +247,7 @@ async function signOutFromFintrix() {
   if (!isConfigured()) return;
   const { auth } = ensureReady();
   if (txUnsub) { try { txUnsub(); } catch (_) {} txUnsub = null; }
+  if (tradeUnsub) { try { tradeUnsub(); } catch (_) {} tradeUnsub = null; }
   await signOut(auth);
   currentUser = null;
   emitStatus({ state: 'signed_out', uid: null, email: null, lastError: null });
@@ -577,48 +581,339 @@ async function syncBudget(input) {
   }
 }
 
+const FIRESTORE_TO_WEB_CATEGORY = {
+  HOUSING: 'Housing',
+  FOOD: 'Dining & Cafes',
+  TRANSIT: 'Transport',
+  SHOPPING: 'Style & Apparel',
+  MEDIA: 'Electronics',
+  UTILITIES: 'Utilities',
+  HEALTH: 'Health',
+  OTHER_EXPENSE: 'Other',
+  SALARY: 'Income',
+  FREELANCE: 'Income',
+  INVESTMENT: 'Investments',
+  OTHER_INCOME: 'Income'
+};
+
+function mapFirestoreCategoryToWeb(rawCategory, type) {
+  const key = String(rawCategory || '').trim().toUpperCase();
+  if (Object.prototype.hasOwnProperty.call(FIRESTORE_TO_WEB_CATEGORY, key)) {
+    return FIRESTORE_TO_WEB_CATEGORY[key];
+  }
+  console.warn('[FintrixFirebase] Unmapped Firestore category:', rawCategory, 'type:', type);
+  return type === 'INCOME' ? 'Income' : 'Other';
+}
+
+function shouldSkipWebCreatedDoc(docId, data) {
+  if (!docId) return true;
+  if (docId.startsWith('web-')) return true;
+  if (docId.startsWith('trade-')) return true; // companion cash tx handled by trades listener
+  if (data && data.note === 'Simulated on web') return true;
+  return false;
+}
+
+function readPendingWebTrades() {
+  try {
+    const raw = window.localStorage.getItem(PENDING_WEB_TRADES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+function writePendingWebTrades(list) {
+  try {
+    window.localStorage.setItem(PENDING_WEB_TRADES_KEY, JSON.stringify(list));
+  } catch (_) {}
+}
+
+function enqueuePendingWebTrade(trade) {
+  const queue = readPendingWebTrades().filter((item) => item.id !== trade.id);
+  queue.push(trade);
+  writePendingWebTrades(queue);
+}
+
+function dequeuePendingWebTrade(tradeId) {
+  const queue = readPendingWebTrades().filter((item) => item.id !== tradeId);
+  writePendingWebTrades(queue);
+}
+
+function diagnoseTradeRuleError(err, tradePayload, txPayload) {
+  const code = err && err.code ? err.code : '';
+  if (code !== 'permission-denied') return '';
+  const hints = [];
+  if (!Number.isInteger(tradePayload.quantity) || tradePayload.quantity <= 0) hints.push('quantity (must be int > 0)');
+  if (!(tradePayload.price > 0) || !(tradePayload.total > 0)) hints.push('price/total (must be > 0)');
+  if (tradePayload.side !== 'BUY' && tradePayload.side !== 'SELL') hints.push('side (must be BUY/SELL)');
+  if (txPayload.type === 'EXPENSE' && !VALID_EXPENSE_CATEGORIES.has(txPayload.category)) hints.push(`tx.category="${txPayload.category}" (invalid EXPENSE enum)`);
+  if (txPayload.type === 'INCOME' && !VALID_INCOME_CATEGORIES.has(txPayload.category)) hints.push(`tx.category="${txPayload.category}" (invalid INCOME enum)`);
+  return hints.length
+    ? `Likely rejected field(s): ${hints.join(', ')}`
+    : 'Rules rejected /trades write — verify users/{uid}/trades rules allow userId, ticker, side, quantity, price, total, dateMillis, createdAt, updatedAt.';
+}
+
+/**
+ * Atomically exports a web-executed stock trade + companion cash transaction
+ * via a single Firestore writeBatch using deterministic IDs (web-<uuid> & trade-web-<uuid>).
+ * Queues to localStorage when signed out so no trade is lost.
+ */
+async function exportWebTrade(tradeInput) {
+  if (!tradeInput || !tradeInput.id) {
+    return { ok: false, status: 'failed', error: 'Invalid trade input (missing id).' };
+  }
+  const tradeId = String(tradeInput.id).startsWith('web-') ? String(tradeInput.id) : `web-${tradeInput.id}`;
+  const ticker = String(tradeInput.symbol || tradeInput.ticker || '').trim().toUpperCase();
+  const side = tradeInput.side === 'SELL' ? 'SELL' : 'BUY';
+  const quantity = Math.trunc(Number(tradeInput.shares ?? tradeInput.quantity));
+  const price = Number(tradeInput.price);
+  const total = Number(tradeInput.total ?? (price * quantity));
+  const rawDate = Math.trunc(Number(tradeInput.timestamp ?? tradeInput.dateMillis ?? Date.now()));
+  const dateMillis = Math.min(Math.max(rawDate, MIN_DATE_MILLIS), MAX_DATE_MILLIS);
+
+  const normalizedTrade = { id: tradeId, ticker, side, quantity, price: Number(price.toFixed(2)), total: Number(total.toFixed(2)), dateMillis };
+
+  if (!isConfigured()) {
+    enqueuePendingWebTrade(normalizedTrade);
+    const error = `Missing Firebase config: ${getMissingKeys().join(', ')}`;
+    return { ok: false, status: 'pending', queued: true, tradeId, error };
+  }
+
+  let auth;
+  let db;
+  try {
+    ({ auth, db } = ensureReady());
+  } catch (err) {
+    enqueuePendingWebTrade(normalizedTrade);
+    return { ok: false, status: 'pending', queued: true, tradeId, error: err.message };
+  }
+
+  const user = auth.currentUser;
+  if (!user) {
+    enqueuePendingWebTrade(normalizedTrade);
+    return {
+      ok: false,
+      status: 'pending',
+      queued: true,
+      tradeId,
+      error: 'Queued until you sign in with Google.'
+    };
+  }
+
+  let tradePayload;
+  let txPayload;
+  try {
+    if (!ticker) throw new Error('ticker is required.');
+    if (!Number.isInteger(quantity) || quantity <= 0) throw new Error('quantity must be an integer > 0.');
+    if (!Number.isFinite(price) || price <= 0 || price > MAX_MONETARY_AMOUNT) throw new Error('price must be > 0 and <= 10,000,000.');
+    if (!Number.isFinite(total) || total <= 0 || total > MAX_MONETARY_AMOUNT) throw new Error('total must be > 0 and <= 10,000,000.');
+
+    // STRICTLY exact 9 fields for users/{uid}/trades/{tradeId} — no extra fields, no nulls.
+    tradePayload = {
+      userId: user.uid,
+      ticker,
+      side,
+      quantity,
+      price: Number(price.toFixed(2)),
+      total: Number(total.toFixed(2)),
+      dateMillis,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    };
+    assertAllowedKeys(
+      tradePayload,
+      ['userId', 'ticker', 'side', 'quantity', 'price', 'total', 'dateMillis', 'createdAt', 'updatedAt'],
+      'trade'
+    );
+
+    // Companion cash transaction: BUY => EXPENSE (OTHER_EXPENSE, since INVESTMENT is an INCOME-only enum in rules), SELL => INCOME (INVESTMENT).
+    const txType = side === 'BUY' ? 'EXPENSE' : 'INCOME';
+    const txCategory = side === 'BUY' ? 'OTHER_EXPENSE' : 'INVESTMENT';
+    const txTitle = `${side} ${quantity} ${ticker}`.slice(0, 80);
+    txPayload = {
+      userId: user.uid,
+      title: txTitle,
+      amount: Number(total.toFixed(2)),
+      type: txType,
+      category: txCategory,
+      dateMillis,
+      note: 'Trade executed on web',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    };
+    assertAllowedKeys(
+      txPayload,
+      ['userId', 'title', 'amount', 'type', 'category', 'dateMillis', 'createdAt', 'updatedAt', 'note'],
+      'tradeTransaction'
+    );
+
+    const txDocId = `trade-${tradeId}`;
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'users', user.uid, 'trades', tradeId), tradePayload);
+    batch.set(doc(db, 'users', user.uid, 'transactions', txDocId), txPayload);
+    await batch.commit();
+
+    dequeuePendingWebTrade(tradeId);
+    emitStatus({
+      state: 'connected',
+      uid: user.uid,
+      email: user.email,
+      lastError: null,
+      lastSyncedDocId: tradeId,
+      lastSyncedAt: Date.now()
+    });
+    return { ok: true, status: 'synced', tradeId, txDocId };
+  } catch (err) {
+    const code = err && err.code ? err.code : 'unknown';
+    const hint = diagnoseTradeRuleError(err, tradePayload || {}, txPayload || {});
+    const msg = `${err && err.message ? err.message : 'Failed to export trade.'} (${code})${hint ? ` — ${hint}` : ''}`;
+    console.error('[FintrixFirebase] exportWebTrade failed:', code, { tradeId, tradePayload, txPayload }, err);
+    emitStatus({ state: 'error', lastError: msg });
+    return { ok: false, status: 'failed', tradeId, code, error: msg };
+  }
+}
+
+async function flushPendingWebTrades(onEachResult) {
+  const queue = readPendingWebTrades();
+  if (!queue.length || !isConfigured() || !currentUser) return [];
+  const results = [];
+  for (const item of queue) {
+    const res = await exportWebTrade(item);
+    results.push(res);
+    if (typeof onEachResult === 'function') onEachResult(item.id, res);
+  }
+  return results;
+}
+
+function subscribeAndroidTrades(callback) {
+  if (tradeUnsub) { try { tradeUnsub(); } catch (_) {} tradeUnsub = null; }
+  if (!isConfigured() || !currentUser) return () => {};
+  try {
+    const { db } = ensureReady();
+    const q = query(
+      collection(db, 'users', currentUser.uid, 'trades'),
+      orderBy('dateMillis', 'desc'),
+      limit(100)
+    );
+    tradeUnsub = onSnapshot(
+      q,
+      (snap) => {
+        const changes = [];
+        snap.docChanges().forEach((change) => {
+          const tradeId = change.doc.id;
+          if (!tradeId || tradeId.startsWith('web-')) return;
+          const d = change.doc.data() || {};
+          const ticker = String(d.ticker || '').trim().toUpperCase();
+          const side = String(d.side || '').toUpperCase() === 'SELL' ? 'SELL' : 'BUY';
+          const quantity = Math.trunc(Number(d.quantity || 0));
+          const price = Number(d.price || 0);
+          const total = Number(d.total ?? (price * quantity));
+          if (change.type !== 'removed') {
+            if (!ticker || !Number.isInteger(quantity) || quantity <= 0 || !Number.isFinite(price) || price <= 0 || !Number.isFinite(total) || total <= 0) {
+              console.warn('[FintrixFirebase] Skipping invalid Android trade doc:', tradeId, d);
+              return;
+            }
+          }
+          const dm = Number(d.dateMillis || Date.now());
+          const safeDm = Number.isFinite(dm) ? Math.trunc(dm) : Date.now();
+          changes.push({
+            changeType: change.type,
+            firestoreId: tradeId,
+            id: `fbt-${tradeId}`,
+            symbol: ticker,
+            side,
+            shares: quantity,
+            price: Number(price.toFixed(2)),
+            total: Number(total.toFixed(2)),
+            dateMillis: safeDm,
+            time: new Date(safeDm).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            timestamp: safeDm
+          });
+        });
+        emitStatus({ state: 'connected', lastError: null, lastSyncedAt: Date.now() });
+        if (typeof callback === 'function' && changes.length > 0) {
+          callback(changes);
+        }
+      },
+      (err) => {
+        const code = err && err.code ? ` (${err.code})` : '';
+        const msg = `Trades listener: ${(err && err.message) ? err.message : 'Firestore error'}${code}`;
+        console.error('[FintrixFirebase] trades onSnapshot error:', (err && err.code) || 'unknown', err);
+        emitStatus({ state: 'error', lastError: msg });
+      }
+    );
+    return () => { if (tradeUnsub) { tradeUnsub(); tradeUnsub = null; } };
+  } catch (err) {
+    const code = err && err.code ? ` (${err.code})` : '';
+    const msg = `Trades subscribe failed: ${(err && err.message) ? err.message : 'error'}${code}`;
+    console.error('[FintrixFirebase] subscribeAndroidTrades failed:', (err && err.code) || 'unknown', err);
+    emitStatus({ state: 'error', lastError: msg });
+    return () => {};
+  }
+}
+
 function subscribeAndroidTransactions(callback) {
   if (txUnsub) { try { txUnsub(); } catch (_) {} txUnsub = null; }
   if (!isConfigured() || !currentUser) return () => {};
   try {
     const { db } = ensureReady();
+    emitStatus({ state: 'syncing', lastError: null });
     const q = query(
       collection(db, 'users', currentUser.uid, 'transactions'),
       orderBy('dateMillis', 'desc'),
-      limit(60)
+      limit(100)
     );
     txUnsub = onSnapshot(
       q,
       (snap) => {
-        const items = snap.docs.map((docSnap) => {
-          const d = docSnap.data();
+        const changes = [];
+        snap.docChanges().forEach((change) => {
+          const docId = change.doc.id;
+          const d = change.doc.data() || {};
+          if (shouldSkipWebCreatedDoc(docId, d)) return;
+          const type = String(d.type || 'EXPENSE').toUpperCase() === 'INCOME' ? 'INCOME' : 'EXPENSE';
+          const rawAmount = Number(d.amount || 0);
+          if (!Number.isFinite(rawAmount) || rawAmount <= 0) return;
           const dm = Number(d.dateMillis || Date.now());
-          return {
-            id: `fb-${docSnap.id}`,
-            firestoreId: docSnap.id,
-            name: d.title || 'Android Entry',
-            amount: d.type === 'INCOME' ? -Number(d.amount || 0) : Number(d.amount || 0),
-            category: d.category || 'OTHER_EXPENSE',
-            dateMillis: dm,
-            time: new Date(dm).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-            timestamp: dm,
-            note: d.note || '',
+          const safeDm = Number.isFinite(dm) ? Math.trunc(dm) : Date.now();
+          changes.push({
+            changeType: change.type, // 'added' | 'modified' | 'removed'
+            firestoreId: docId,
+            id: `fb-${docId}`,
+            type,
+            rawAmount: Math.round(rawAmount),
+            amount: type === 'INCOME' ? -Math.round(rawAmount) : Math.round(rawAmount),
+            name: String(d.title || (type === 'INCOME' ? 'Android Income' : 'Android Expense')).trim().slice(0, 80),
+            category: mapFirestoreCategoryToWeb(d.category, type),
+            firestoreCategory: String(d.category || ''),
+            dateMillis: safeDm,
+            time: new Date(safeDm).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            timestamp: safeDm,
+            note: d.note ? String(d.note) : '',
             source: 'android',
             syncStatus: 'synced'
-          };
+          });
         });
-        emitStatus({ state: 'connected', lastError: null });
-        callback(items);
+        emitStatus({ state: 'connected', lastError: null, lastSyncedAt: Date.now() });
+        if (typeof callback === 'function' && changes.length > 0) {
+          callback(changes);
+        }
       },
       (err) => {
-        console.error('[FintrixFirebase] onSnapshot error:', err);
-        emitStatus({ state: 'error', lastError: err.message });
+        const code = err && err.code ? ` (${err.code})` : '';
+        const msg = `${(err && err.message) ? err.message : 'Firestore listener error'}${code}`;
+        console.error('[FintrixFirebase] onSnapshot error:', (err && err.code) || 'unknown', err);
+        emitStatus({ state: 'error', lastError: msg });
       }
     );
     return () => { if (txUnsub) { txUnsub(); txUnsub = null; } };
   } catch (err) {
-    console.error('[FintrixFirebase] Subscribe failed:', err);
-    emitStatus({ state: 'error', lastError: err.message });
+    const code = err && err.code ? ` (${err.code})` : '';
+    const msg = `${(err && err.message) ? err.message : 'Subscribe failed'}${code}`;
+    console.error('[FintrixFirebase] Subscribe failed:', (err && err.code) || 'unknown', err);
+    emitStatus({ state: 'error', lastError: msg });
     return () => {};
   }
 }
@@ -643,7 +938,13 @@ window.FintrixFirebase = {
   syncUserProfile,
   syncGoal,
   syncBudget,
-  subscribeAndroidTransactions
+  subscribeAndroidTransactions,
+  subscribeAndroidTrades,
+  exportWebTrade,
+  flushPendingWebTrades,
+  getPendingWebTradeCount: () => readPendingWebTrades().length,
+  mapFirestoreCategoryToWeb,
+  shouldSkipWebCreatedDoc
 };
 
 attachAuthWatcher();

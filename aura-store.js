@@ -408,17 +408,38 @@
         eventCursor: 0
       },
       transactions: (txRes.data || []).map((r) => ({
-        id: r.id, name: r.name, amount: Number(r.amount), category: r.category,
-        time: r.time_label, timestamp: Number(r.timestamp_ms), source: r.source, syncStatus: r.sync_status
+        id: r.id,
+        firestoreId: r.firestore_id || (typeof r.id === 'string' && r.id.startsWith('fb-') ? r.id.slice(3) : null),
+        name: r.name,
+        amount: Number(r.amount),
+        category: r.category,
+        time: r.time_label,
+        timestamp: Number(r.timestamp_ms),
+        source: r.source,
+        syncStatus: r.sync_status
       })),
       wishlist: (wlRes.data || []).map((r) => ({
         id: r.id, title: r.title, price: Number(r.price), category: r.category,
         source: r.source, addedAt: Number(r.added_at), expiresAt: Number(r.expires_at)
       })),
-      trades: (trRes.data || []).map((r) => ({
-        id: r.id, symbol: r.symbol, side: r.side, shares: Number(r.shares),
-        price: Number(r.price), total: Number(r.total), time: r.time_label, timestamp: Number(r.timestamp_ms)
-      })),
+      trades: (trRes.data || []).map((r) => {
+        const prev = ((currentStateCache && currentStateCache.trades) || []).find((p) => p.id === r.id);
+        const isAndroid = r.source === 'android' || (typeof r.id === 'string' && r.id.startsWith('fbt-'));
+        return {
+          id: r.id,
+          firestoreId: isAndroid && typeof r.id === 'string' && r.id.startsWith('fbt-') ? r.id.slice(4) : r.id,
+          symbol: r.symbol,
+          side: r.side,
+          shares: Number(r.shares),
+          price: Number(r.price),
+          total: Number(r.total),
+          time: r.time_label,
+          timestamp: Number(r.timestamp_ms),
+          source: isAndroid ? 'android' : (r.source || (prev && prev.source) || 'web'),
+          syncStatus: isAndroid ? 'synced' : (r.sync_status || (prev && prev.syncStatus) || 'synced'),
+          syncError: r.sync_error || (prev && prev.syncError) || null
+        };
+      }),
       stocks: stocks.length ? stocks : makeInitialStocks()
     };
 
@@ -679,35 +700,92 @@
     return tx;
   }
 
-  function executeTrade(state, symbol, side, shares) {
-    const qty = Math.max(1, Math.floor(Number(shares) || 1));
-    const stock = (state.stocks || []).find((s) => s.symbol === symbol);
-    if (!stock) return null;
-    const dir = side === 'SELL' ? 'SELL' : 'BUY';
-    if (dir === 'SELL' && stock.shares < qty) return null;
+  function makeWebTradeId() {
+    if (global.crypto && typeof global.crypto.randomUUID === 'function') {
+      return `web-${global.crypto.randomUUID()}`;
+    }
+    return `web-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  }
 
-    const px = Number(stock.price);
-    const total = Number((px * qty).toFixed(2));
+  function validateTrade(state, symbol, side, shares) {
+    const rawStr = String(shares ?? '').trim();
+    if (!rawStr || !/^\d+$/.test(rawStr)) {
+      return { ok: false, error: 'Quantity must be a whole number ≥ 1.' };
+    }
+    const qty = Number(rawStr);
+    if (!Number.isInteger(qty) || qty < 1) {
+      return { ok: false, error: 'Quantity must be a whole number ≥ 1.' };
+    }
+    const stock = (state.stocks || []).find((s) => s.symbol === symbol);
+    if (!stock) return { ok: false, error: 'Stock not found.' };
+    const price = Number(stock.price);
+    if (!Number.isFinite(price) || price <= 0) return { ok: false, error: 'Invalid stock price.' };
+    const total = Number((price * qty).toFixed(2));
+    const dir = side === 'SELL' ? 'SELL' : 'BUY';
+    const balance = Number((state.bank && state.bank.syncedAccountBalance) || 0);
+    if (dir === 'BUY' && total > balance) {
+      return { ok: false, error: `Insufficient balance: need ${formatINR(total)}, have ${formatINR(balance)}.`, total, price, qty };
+    }
+    if (dir === 'SELL' && qty > Number(stock.shares || 0)) {
+      return { ok: false, error: `Insufficient shares: trying to sell ${qty}, hold ${stock.shares || 0}.`, total, price, qty };
+    }
+    return { ok: true, qty, price, total, side: dir, stock };
+  }
+
+  function updateTradeSyncStatus(state, tradeId, status, errorMsg) {
+    if (!state || !Array.isArray(state.trades)) return;
+    const tr = state.trades.find((t) => t.id === tradeId);
+    if (!tr) return;
+    tr.syncStatus = status;
+    tr.syncError = errorMsg || null;
+    saveState(state);
+    global.dispatchEvent(new CustomEvent('fintrix-trade-sync-updated', { detail: { tradeId, status, error: errorMsg || null } }));
+  }
+
+  function executeTrade(state, symbol, side, shares) {
+    const check = validateTrade(state, symbol, side, shares);
+    if (!check.ok) return null;
+    const { qty, price: px, total, side: dir, stock } = check;
+
     if (dir === 'BUY') {
-      const oldCost = stock.shares * stock.avgBuy;
-      const newShares = stock.shares + qty;
+      const oldCost = Number(stock.shares || 0) * Number(stock.avgBuy || 0);
+      const newShares = Number(stock.shares || 0) + qty;
       stock.avgBuy = Number(((oldCost + total) / Math.max(1, newShares)).toFixed(2));
       stock.shares = newShares;
       state.bank.syncedAccountBalance = Math.max(0, Math.round(state.bank.syncedAccountBalance - total));
     } else {
-      stock.shares -= qty;
+      stock.shares = Math.max(0, Number(stock.shares || 0) - qty);
       state.bank.syncedAccountBalance = Math.round(state.bank.syncedAccountBalance + total);
     }
 
     const now = Date.now();
     const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    const trade = { id: randId('tr'), symbol, side: dir, shares: qty, price: px, total, time: timeStr, timestamp: now };
+    const tradeId = makeWebTradeId();
+    const trade = {
+      id: tradeId,
+      firestoreId: tradeId,
+      symbol,
+      side: dir,
+      shares: qty,
+      price: Number(px.toFixed(2)),
+      total,
+      time: timeStr,
+      timestamp: now,
+      source: 'web',
+      syncStatus: 'pending',
+      syncError: null
+    };
     state.trades = state.trades || [];
     state.trades.unshift(trade);
     const tx = {
-      id: randId('tx-tr'), name: `${dir} ${qty} ${symbol} @ ₹${px.toFixed(2)}`,
+      id: `tx-${tradeId}`,
+      name: `${dir} ${qty} ${symbol} @ ₹${px.toFixed(2)}`,
       amount: dir === 'BUY' ? Math.round(total) : -Math.round(total),
-      category: 'Investments', time: timeStr, timestamp: now, source: 'trade', syncStatus: 'synced'
+      category: 'Investments',
+      time: timeStr,
+      timestamp: now,
+      source: 'trade',
+      syncStatus: 'synced'
     };
     state.transactions.unshift(tx);
     saveState(state);
@@ -717,12 +795,287 @@
     if (client && userId) {
       Promise.all([
         client.from('holdings').upsert({ user_id: userId, symbol, shares: stock.shares, avg_buy: stock.avgBuy }, { onConflict: 'user_id,symbol' }),
-        client.from('trades').insert({ id: trade.id, user_id: userId, symbol, side: dir, shares: qty, price: px, total, time_label: timeStr, timestamp_ms: now }),
+        client.from('trades').insert({ id: trade.id, user_id: userId, symbol, side: dir, shares: qty, price: trade.price, total, time_label: timeStr, timestamp_ms: now }),
         client.from('transactions').insert({ id: tx.id, user_id: userId, name: tx.name, amount: tx.amount, category: tx.category, time_label: tx.time, timestamp_ms: tx.timestamp, source: 'trade', sync_status: 'synced' }),
         client.from('user_settings').update({ synced_account_balance: state.bank.syncedAccountBalance, updated_at: new Date().toISOString() }).eq('user_id', userId)
       ]).catch(() => {});
     }
+
+    // Export trade + companion cash transaction to Firestore atomically in ONE writeBatch (or queue if signed out).
+    if (global.FintrixFirebase && typeof global.FintrixFirebase.exportWebTrade === 'function') {
+      global.FintrixFirebase.exportWebTrade(trade).then((res) => {
+        if (res && res.ok) {
+          updateTradeSyncStatus(state, trade.id, 'synced', null);
+        } else if (res && res.status === 'pending') {
+          updateTradeSyncStatus(state, trade.id, 'pending', res.error || 'Queued until Google sign-in');
+        } else {
+          updateTradeSyncStatus(state, trade.id, 'failed', (res && res.error) || 'Failed to sync trade');
+        }
+      }).catch((err) => {
+        updateTradeSyncStatus(state, trade.id, 'failed', (err && err.message) || 'Failed to sync trade');
+      });
+    } else {
+      updateTradeSyncStatus(state, trade.id, 'pending', 'Waiting for Firebase bridge');
+    }
+
     return trade;
+  }
+
+  function applyTradeEffectToState(state, symbol, side, shares, price, total, sign) {
+    // sign = +1 applies trade, sign = -1 reverses trade
+    state.stocks = Array.isArray(state.stocks) ? state.stocks : [];
+    let stock = state.stocks.find((s) => s.symbol === symbol);
+    if (!stock) {
+      stock = {
+        symbol,
+        name: symbol,
+        exchange: 'NSE',
+        price: Number(price) || 0,
+        openPrice: Number(price) || 0,
+        prevPrice: Number(price) || 0,
+        volatility: 0.007,
+        shares: 0,
+        avgBuy: 0,
+        history: [Number(price) || 0]
+      };
+      state.stocks.push(stock);
+    }
+
+    const qty = Math.max(0, Math.trunc(Number(shares) || 0));
+    const tot = Number(total) || 0;
+    const oldShares = Number(stock.shares || 0);
+    const oldAvg = Number(stock.avgBuy || 0);
+    let balanceDelta = 0;
+
+    if (side === 'BUY') {
+      if (sign === 1) {
+        const newShares = oldShares + qty;
+        stock.avgBuy = newShares > 0 ? Number(((oldShares * oldAvg + tot) / newShares).toFixed(2)) : 0;
+        stock.shares = newShares;
+        balanceDelta = -tot;
+      } else {
+        const newShares = Math.max(0, oldShares - qty);
+        stock.avgBuy = newShares > 0 ? Number((Math.max(0, oldShares * oldAvg - tot) / newShares).toFixed(2)) : 0;
+        stock.shares = newShares;
+        balanceDelta = tot;
+      }
+    } else {
+      // SELL
+      if (sign === 1) {
+        stock.shares = Math.max(0, oldShares - qty);
+        balanceDelta = tot;
+      } else {
+        stock.shares = oldShares + qty;
+        balanceDelta = -tot;
+      }
+    }
+
+    return { stock, balanceDelta };
+  }
+
+  /**
+   * Idempotently imports Android-originated Firestore trades (users/{uid}/trades)
+   * using deterministic ID `fbt-${tradeId}` and companion tx `fbt-tx-${tradeId}` (source: 'trade').
+   * Uses the trade's own recorded price/quantity/total (never live market price).
+   * NEVER writes back to Firestore and NEVER counts toward Mall/Street allowances.
+   */
+  async function applyAndroidTradeChanges(state, changes) {
+    if (!state || !Array.isArray(changes) || changes.length === 0) {
+      return { added: 0, modified: 0, removed: 0, skipped: 0, balanceDelta: 0 };
+    }
+    state.trades = Array.isArray(state.trades) ? state.trades : [];
+    state.transactions = Array.isArray(state.transactions) ? state.transactions : [];
+    const client = getClient();
+    const userId = uid();
+
+    let added = 0;
+    let modified = 0;
+    let removed = 0;
+    let skipped = 0;
+    let totalBalanceDelta = 0;
+
+    const touchedSymbols = new Set();
+    const upsertTrades = [];
+    const deleteTradeIds = [];
+    const upsertTxs = [];
+    const deleteTxIds = [];
+
+    for (const ch of changes) {
+      if (!ch || !ch.firestoreId) { skipped++; continue; }
+      const fid = String(ch.firestoreId);
+      if (fid.startsWith('web-')) { skipped++; continue; }
+      const localTradeId = `fbt-${fid}`;
+      const localTxId = `fbt-tx-${fid}`;
+      const idx = state.trades.findIndex((t) => t.id === localTradeId || (t.firestoreId && t.firestoreId === fid));
+      const existing = idx >= 0 ? state.trades[idx] : null;
+
+      if (ch.changeType === 'removed') {
+        if (!existing) { skipped++; continue; }
+        const rev = applyTradeEffectToState(state, existing.symbol, existing.side, existing.shares, existing.price, existing.total, -1);
+        totalBalanceDelta += rev.balanceDelta;
+        touchedSymbols.add(existing.symbol);
+        state.trades.splice(idx, 1);
+        state.transactions = state.transactions.filter((t) => t.id !== localTxId);
+        deleteTradeIds.push(existing.id);
+        deleteTxIds.push(localTxId);
+        removed++;
+        continue;
+      }
+
+      const symbol = String(ch.symbol || '').trim().toUpperCase();
+      const side = ch.side === 'SELL' ? 'SELL' : 'BUY';
+      const shares = Math.trunc(Number(ch.shares || 0));
+      const price = Number(ch.price || 0);
+      const total = Number(ch.total ?? (price * shares));
+      if (!symbol || shares <= 0 || !Number.isFinite(price) || price <= 0 || !Number.isFinite(total) || total <= 0) {
+        skipped++;
+        continue;
+      }
+
+      const timestamp = Number(ch.timestamp || ch.dateMillis || Date.now());
+      const time = String(ch.time || new Date(timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+      const nextTrade = {
+        id: localTradeId,
+        firestoreId: fid,
+        symbol,
+        side,
+        shares,
+        price: Number(price.toFixed(2)),
+        total: Number(total.toFixed(2)),
+        time,
+        timestamp,
+        source: 'android',
+        syncStatus: 'synced',
+        syncError: null
+      };
+      const nextTx = {
+        id: localTxId,
+        name: `${side} ${shares} ${symbol} @ ₹${nextTrade.price.toFixed(2)}`,
+        amount: side === 'BUY' ? Math.round(nextTrade.total) : -Math.round(nextTrade.total),
+        category: 'Investments',
+        time,
+        timestamp,
+        source: 'trade',
+        origin: 'android',
+        syncStatus: 'synced'
+      };
+
+      if (!existing) {
+        const eff = applyTradeEffectToState(state, symbol, side, shares, nextTrade.price, nextTrade.total, +1);
+        totalBalanceDelta += eff.balanceDelta;
+        touchedSymbols.add(symbol);
+        state.trades.push(nextTrade);
+        state.transactions.push(nextTx);
+        upsertTrades.push(nextTrade);
+        upsertTxs.push(nextTx);
+        added++;
+      } else {
+        const unchanged =
+          existing.symbol === nextTrade.symbol &&
+          existing.side === nextTrade.side &&
+          Number(existing.shares) === nextTrade.shares &&
+          Number(existing.price) === nextTrade.price &&
+          Number(existing.total) === nextTrade.total;
+        if (unchanged) { skipped++; continue; }
+
+        // Reverse previous trade effect, then apply updated trade effect (exact delta!).
+        const rev = applyTradeEffectToState(state, existing.symbol, existing.side, existing.shares, existing.price, existing.total, -1);
+        const eff = applyTradeEffectToState(state, symbol, side, shares, nextTrade.price, nextTrade.total, +1);
+        totalBalanceDelta += rev.balanceDelta + eff.balanceDelta;
+        touchedSymbols.add(existing.symbol);
+        touchedSymbols.add(symbol);
+        state.trades[idx] = { ...existing, ...nextTrade };
+        const txIdx = state.transactions.findIndex((t) => t.id === localTxId);
+        if (txIdx >= 0) state.transactions[txIdx] = { ...state.transactions[txIdx], ...nextTx };
+        else state.transactions.push(nextTx);
+        upsertTrades.push(state.trades[idx]);
+        upsertTxs.push(nextTx);
+        modified++;
+      }
+    }
+
+    if (added === 0 && modified === 0 && removed === 0) {
+      return { added, modified, removed, skipped, balanceDelta: 0 };
+    }
+
+    state.trades.sort((a, b) => Number(b.timestamp || 0) - Number(a.timestamp || 0));
+    state.transactions.sort((a, b) => Number(b.timestamp || 0) - Number(a.timestamp || 0));
+    if (totalBalanceDelta !== 0 && state.bank) {
+      state.bank.syncedAccountBalance = Math.max(0, Math.round(Number(state.bank.syncedAccountBalance || 0) + totalBalanceDelta));
+    }
+    saveState(state);
+
+    if (client && userId) {
+      const jobs = [];
+      for (const sym of touchedSymbols) {
+        const s = (state.stocks || []).find((x) => x.symbol === sym);
+        if (s) {
+          jobs.push(
+            client.from('holdings').upsert(
+              { user_id: userId, symbol: sym, shares: s.shares, avg_buy: s.avgBuy },
+              { onConflict: 'user_id,symbol' }
+            ).then(({ error }) => {
+              if (error) console.error('[AuraStore] Android holding upsert error:', error);
+            })
+          );
+        }
+      }
+      if (upsertTrades.length > 0) {
+        jobs.push(
+          client.from('trades').upsert(
+            upsertTrades.map((t) => ({
+              id: t.id, user_id: userId, symbol: t.symbol, side: t.side,
+              shares: t.shares, price: t.price, total: t.total,
+              time_label: t.time, timestamp_ms: t.timestamp
+            })),
+            { onConflict: 'id' }
+          ).then(({ error }) => {
+            if (error) console.error('[AuraStore] Android trade upsert error:', error);
+          })
+        );
+      }
+      if (deleteTradeIds.length > 0) {
+        jobs.push(
+          client.from('trades').delete().eq('user_id', userId).in('id', deleteTradeIds).then(({ error }) => {
+            if (error) console.error('[AuraStore] Android trade delete error:', error);
+          })
+        );
+      }
+      if (upsertTxs.length > 0) {
+        jobs.push(
+          client.from('transactions').upsert(
+            upsertTxs.map((tx) => ({
+              id: tx.id, user_id: userId, name: tx.name, amount: tx.amount,
+              category: tx.category, time_label: tx.time, timestamp_ms: tx.timestamp,
+              source: 'trade', sync_status: 'synced'
+            })),
+            { onConflict: 'id' }
+          ).then(({ error }) => {
+            if (error) console.error('[AuraStore] Android trade tx upsert error:', error);
+          })
+        );
+      }
+      if (deleteTxIds.length > 0) {
+        jobs.push(
+          client.from('transactions').delete().eq('user_id', userId).in('id', deleteTxIds).then(({ error }) => {
+            if (error) console.error('[AuraStore] Android trade tx delete error:', error);
+          })
+        );
+      }
+      if (totalBalanceDelta !== 0 && state.bank) {
+        jobs.push(
+          client.from('user_settings').update({
+            synced_account_balance: state.bank.syncedAccountBalance,
+            updated_at: new Date().toISOString()
+          }).eq('user_id', userId).then(({ error }) => {
+            if (error) console.error('[AuraStore] Android trade balance update error:', error);
+          })
+        );
+      }
+      await Promise.all(jobs);
+    }
+
+    return { added, modified, removed, skipped, balanceDelta: totalBalanceDelta };
   }
 
   function addWishlistItem(state, item) {
@@ -848,6 +1201,138 @@
     return { ok: false, error: error.message, allowancesResetAt: ts };
   }
 
+  /**
+   * Idempotently applies Android-originated Firestore docChanges() into AuraStore & Supabase.
+   * NEVER calls addTransaction() and NEVER writes back to Firestore (zero loops / zero double-counting).
+   *
+   * Convention matching existing transactions/trades:
+   *   amount > 0 => EXPENSE (subtracts from syncedAccountBalance)
+   *   amount < 0 => INCOME  (adds to syncedAccountBalance)
+   */
+  async function applyAndroidTransactionChanges(state, changes) {
+    if (!state || !Array.isArray(changes) || changes.length === 0) {
+      return { added: 0, modified: 0, removed: 0, skipped: 0, balanceDelta: 0 };
+    }
+    state.transactions = Array.isArray(state.transactions) ? state.transactions : [];
+    const client = getClient();
+    const userId = uid();
+
+    let added = 0;
+    let modified = 0;
+    let removed = 0;
+    let skipped = 0;
+    let balanceDelta = 0;
+    const upsertRows = [];
+    const deleteIds = [];
+
+    for (const ch of changes) {
+      if (!ch || !ch.firestoreId) { skipped++; continue; }
+      const fid = String(ch.firestoreId);
+      if (fid.startsWith('web-')) { skipped++; continue; }
+      const txId = `fb-${fid}`;
+      const idx = state.transactions.findIndex((t) => t.id === txId || (t.firestoreId && t.firestoreId === fid));
+      const existing = idx >= 0 ? state.transactions[idx] : null;
+
+      if (ch.changeType === 'removed') {
+        if (!existing) { skipped++; continue; }
+        // Reverse previous effect: removing an expense (+amt) adds back to balance; removing income (-amt) subtracts.
+        const revDelta = Number(existing.amount || 0);
+        balanceDelta += revDelta;
+        state.transactions.splice(idx, 1);
+        deleteIds.push(existing.id);
+        removed++;
+        continue;
+      }
+
+      const newSigned = Number(ch.amount);
+      if (!Number.isFinite(newSigned) || newSigned === 0) { skipped++; continue; }
+
+      const nextTx = {
+        id: txId,
+        firestoreId: fid,
+        name: String(ch.name || 'Android Entry').trim().slice(0, 80),
+        amount: newSigned,
+        category: String(ch.category || 'Other'),
+        time: String(ch.time || new Date(ch.dateMillis || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })),
+        timestamp: Number(ch.timestamp || ch.dateMillis || Date.now()),
+        source: 'android',
+        syncStatus: 'synced'
+      };
+
+      if (!existing) {
+        state.transactions.push(nextTx);
+        balanceDelta += -newSigned;
+        upsertRows.push(nextTx);
+        added++;
+      } else {
+        const oldSigned = Number(existing.amount || 0);
+        const unchanged =
+          oldSigned === newSigned &&
+          existing.name === nextTx.name &&
+          existing.category === nextTx.category &&
+          Number(existing.timestamp || 0) === nextTx.timestamp;
+        if (unchanged) { skipped++; continue; }
+        // Adjust balance only by the difference.
+        balanceDelta += -(newSigned - oldSigned);
+        state.transactions[idx] = { ...existing, ...nextTx };
+        upsertRows.push(state.transactions[idx]);
+        modified++;
+      }
+    }
+
+    if (added === 0 && modified === 0 && removed === 0) {
+      return { added, modified, removed, skipped, balanceDelta: 0 };
+    }
+
+    state.transactions.sort((a, b) => Number(b.timestamp || 0) - Number(a.timestamp || 0));
+    if (balanceDelta !== 0 && state.bank) {
+      state.bank.syncedAccountBalance = Math.max(0, Math.round(Number(state.bank.syncedAccountBalance || 0) + balanceDelta));
+    }
+    saveState(state);
+
+    if (client && userId) {
+      const jobs = [];
+      if (upsertRows.length > 0) {
+        const payload = upsertRows.map((tx) => ({
+          id: tx.id,
+          user_id: userId,
+          name: tx.name,
+          amount: tx.amount,
+          category: tx.category,
+          time_label: tx.time,
+          timestamp_ms: tx.timestamp,
+          source: 'android',
+          sync_status: 'synced'
+        }));
+        jobs.push(
+          client.from('transactions').upsert(payload, { onConflict: 'id' }).then(({ error }) => {
+            if (error) console.error('[AuraStore] Android tx upsert error:', error);
+          })
+        );
+      }
+      if (deleteIds.length > 0) {
+        jobs.push(
+          client.from('transactions').delete().eq('user_id', userId).in('id', deleteIds).then(({ error }) => {
+            if (error) console.error('[AuraStore] Android tx delete error:', error);
+          })
+        );
+      }
+      if (balanceDelta !== 0 && state.bank) {
+        jobs.push(
+          client.from('user_settings').update({
+            synced_account_balance: state.bank.syncedAccountBalance,
+            updated_at: new Date().toISOString()
+          }).eq('user_id', userId).then(({ error }) => {
+            if (error) console.error('[AuraStore] Android balance update error:', error);
+          })
+        );
+      }
+      await Promise.all(jobs);
+    }
+
+    return { added, modified, removed, skipped, balanceDelta };
+  }
+
   function setEnvironment(state, envId) {
     state.environment = envId === 'street' ? 'street' : 'mall';
     saveState(state);
@@ -956,7 +1441,7 @@
     getSessionSpend, getAllowanceLimit, getPortfolioSummary, executeTrade, getPendingSpend,
     getCategoryTotals, getCategorySpentByName, getCategoryRemaining, evaluatePurchase,
     addTransaction, addWishlistItem, removeWishlistItem,
-    setBankInterval, setAllowanceLimits, resetAllowances, setEnvironment, setDay, performBankSync,
+    setBankInterval, setAllowanceLimits, resetAllowances, applyAndroidTransactionChanges, applyAndroidTradeChanges, validateTrade, updateTradeSyncStatus, setEnvironment, setDay, performBankSync,
     connectLiveSync, fetchServerInfo,
     ensureAuth, signIn, signUp, signInWithGoogleIdToken, logout, onUpdate, getSyncStatus,
     formatCountdown, formatINR, formatRelativeTime, getTotalsForDay

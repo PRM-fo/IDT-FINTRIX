@@ -531,6 +531,27 @@
       <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-1.5">Maintained Stocks</div>
       <div id="stocks-list" class="space-y-1.5 mb-3"></div>
 
+      <!-- Trade Ticket (Quantity, Price, Total, Validation + Atomic Firestore Sync) -->
+      <div class="bg-slate-950/80 border border-slate-700/80 rounded-xl p-2.5 mb-3 space-y-2">
+        <div class="flex items-center justify-between text-[10px]">
+          <span class="font-bold text-white">Trade <span id="trade-ticket-symbol" class="text-cyan-300">RELIANCE</span></span>
+          <span class="mono text-slate-400">Held: <strong id="trade-ticket-held" class="text-white">0</strong> • Bal: <strong id="trade-ticket-bal" class="text-emerald-300">₹0</strong></span>
+        </div>
+        <div class="grid grid-cols-3 gap-1.5 items-center text-[10px]">
+          <label for="trade-qty-input" class="text-slate-400">Qty (sh)</label>
+          <span class="text-slate-400 text-right">Price</span>
+          <span class="text-slate-400 text-right">Total</span>
+          <input id="trade-qty-input" type="number" min="1" step="1" value="1" inputmode="numeric" class="px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 text-white mono text-[11px] focus:outline-none focus:border-cyan-400" />
+          <div id="trade-ticket-price" class="mono text-right text-slate-200 font-semibold">₹0.00</div>
+          <div id="trade-ticket-total" class="mono text-right text-cyan-300 font-bold">₹0.00</div>
+        </div>
+        <p id="trade-order-error" class="hidden text-[10px] text-rose-300 leading-snug"></p>
+        <div class="grid grid-cols-2 gap-1.5">
+          <button id="trade-buy-btn" type="button" class="py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-45 disabled:cursor-not-allowed text-slate-950 font-bold text-[11px] cursor-pointer">Buy</button>
+          <button id="trade-sell-btn" type="button" class="py-1.5 rounded-lg bg-rose-500/85 hover:bg-rose-400 disabled:opacity-45 disabled:cursor-not-allowed text-white font-bold text-[11px] cursor-pointer">Sell</button>
+        </div>
+      </div>
+
       <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-1.5">Recent Trades</div>
       <div id="trades-list" class="space-y-1.5 max-h-36 overflow-y-auto no-scrollbar"></div>
     </aside>
@@ -610,6 +631,10 @@
           <div class="flex items-center justify-between gap-1.5">
             <span class="text-slate-400 shrink-0">DB ID</span>
             <span id="fb-db-text" class="mono text-cyan-300/90 truncate text-[9px]">ai-studio-android-fintrix-…</span>
+          </div>
+          <div class="flex items-center justify-between gap-1.5">
+            <span class="text-slate-400 shrink-0">Last synced</span>
+            <span id="fb-last-synced" class="mono text-slate-300 text-[9px]">Never</span>
           </div>
           <div id="fb-user-line" class="hidden text-emerald-300 truncate"></div>
           <div id="fb-error-line" class="hidden text-rose-300 bg-rose-950/60 border border-rose-500/35 rounded-lg p-1.5 leading-snug break-words"></div>
@@ -2872,6 +2897,66 @@
       return `<svg width="${w}" height="${h}" class="shrink-0"><polyline fill="none" stroke="${col}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" points="${pts}"/></svg>`;
     }
 
+    let tradeSubmitting = false;
+    function submitStockTrade(symbol, side, rawQty) {
+      if (tradeSubmitting) return;
+      const check = AuraStore.validateTrade(state, symbol, side, rawQty);
+      const errEl = document.getElementById('trade-order-error');
+      if (!check.ok) {
+        if (errEl) { errEl.textContent = check.error; errEl.classList.remove('hidden'); }
+        showToast(check.error, true);
+        return;
+      }
+      if (errEl) { errEl.textContent = ''; errEl.classList.add('hidden'); }
+      tradeSubmitting = true;
+      try {
+        const tr = AuraStore.executeTrade(state, symbol, side, check.qty);
+        if (tr) {
+          refreshAllUI();
+          showToast(`${side === 'BUY' ? 'Bought' : 'Sold'} ${tr.shares} ${tr.symbol} @ ₹${tr.price.toFixed(2)}`);
+        }
+      } finally {
+        setTimeout(() => { tradeSubmitting = false; updateTradeTicketUI(); }, 250);
+      }
+    }
+
+    function updateTradeTicketUI() {
+      const symEl = document.getElementById('trade-ticket-symbol');
+      if (!symEl) return;
+      const st = (state.stocks || []).find((s) => s.symbol === uiState.selectedSymbol) || (state.stocks || [])[0];
+      if (!st) return;
+      uiState.selectedSymbol = st.symbol;
+      const qtyInput = document.getElementById('trade-qty-input');
+      const rawQty = qtyInput ? qtyInput.value : '1';
+      const qtyNum = /^\d+$/.test(String(rawQty).trim()) ? Number(rawQty) : 0;
+      const price = Number(st.price || 0);
+      const total = qtyNum > 0 ? price * qtyNum : 0;
+      symEl.textContent = st.symbol;
+      document.getElementById('trade-ticket-held').textContent = String(st.shares || 0);
+      document.getElementById('trade-ticket-bal').textContent = AuraStore.formatINR((state.bank && state.bank.syncedAccountBalance) || 0);
+      document.getElementById('trade-ticket-price').textContent = `₹${price.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+      document.getElementById('trade-ticket-total').textContent = `₹${total.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+      const buyCheck = AuraStore.validateTrade(state, st.symbol, 'BUY', rawQty);
+      const sellCheck = AuraStore.validateTrade(state, st.symbol, 'SELL', rawQty);
+      const buyBtn = document.getElementById('trade-buy-btn');
+      const sellBtn = document.getElementById('trade-sell-btn');
+      const errEl = document.getElementById('trade-order-error');
+      if (buyBtn) buyBtn.disabled = tradeSubmitting || !buyCheck.ok;
+      if (sellBtn) sellBtn.disabled = tradeSubmitting || !sellCheck.ok;
+      if (errEl) {
+        if (!/^\d+$/.test(String(rawQty).trim()) || qtyNum < 1) {
+          errEl.textContent = 'Quantity must be a whole number ≥ 1.';
+          errEl.classList.remove('hidden');
+        } else if (!buyCheck.ok && !sellCheck.ok) {
+          errEl.textContent = `${buyCheck.error} • ${sellCheck.error}`;
+          errEl.classList.remove('hidden');
+        } else {
+          errEl.textContent = '';
+          errEl.classList.add('hidden');
+        }
+      }
+    }
+
     function renderStocksUI() {
       const stocks = state.stocks || [];
       const sum = AuraStore.getPortfolioSummary(state);
@@ -2919,13 +3004,10 @@
           `;
           row.querySelector('[data-sel]').addEventListener('click', () => { uiState.selectedSymbol = st.symbol; renderStocksUI(); });
           row.querySelector('[data-buy]').addEventListener('click', () => {
-            const tr = AuraStore.executeTrade(state, st.symbol, 'BUY', 1);
-            if (tr) { refreshAllUI(); showToast(`Bought 1 ${st.symbol} @ ₹${tr.price.toFixed(2)}`); }
+            submitStockTrade(st.symbol, 'BUY', 1);
           });
           row.querySelector('[data-sell]').addEventListener('click', () => {
-            const tr = AuraStore.executeTrade(state, st.symbol, 'SELL', 1);
-            if (tr) { refreshAllUI(); showToast(`Sold 1 ${st.symbol} @ ₹${tr.price.toFixed(2)}`); }
-            else showToast(`No ${st.symbol} shares left to sell`, true);
+            submitStockTrade(st.symbol, 'SELL', 1);
           });
           row.querySelector('[data-ar]').addEventListener('click', () => {
             uiState.selectedSymbol = st.symbol;
@@ -2939,21 +3021,30 @@
       if (tList) {
         const trades = state.trades || [];
         tList.innerHTML = trades.length ? '' : '<div class="text-[11px] text-slate-400 text-center py-2">No trades yet</div>';
-        trades.slice(0, 8).forEach((tr) => {
+        trades.slice(0, 10).forEach((tr) => {
           const item = document.createElement('div');
-          item.className = 'flex items-center justify-between bg-slate-900/70 border border-slate-800 rounded-lg px-2.5 py-1.5 text-[11px]';
+          item.className = 'flex items-center justify-between gap-2 bg-slate-900/70 border border-slate-800 rounded-lg px-2.5 py-1.5 text-[11px]';
           const isBuy = tr.side === 'BUY';
+          const isAndroid = tr.source === 'android' || (typeof tr.id === 'string' && tr.id.startsWith('fbt-'));
+          const badge = isAndroid
+            ? '<span class="text-[8px] px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-400/35 ml-1 font-semibold">from Android</span>'
+            : tr.syncStatus === 'pending'
+              ? `<span class="text-[8px] px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 border border-amber-400/35 ml-1 font-semibold" title="${String(tr.syncError || 'Queued for Google sign-in').replace(/"/g, '&quot;')}">pending</span>`
+              : tr.syncStatus === 'failed'
+                ? `<span class="text-[8px] px-1.5 py-0.2 rounded bg-rose-500/25 text-rose-200 border border-rose-400/45 ml-1 font-semibold" title="${String(tr.syncError || 'Sync failed').replace(/"/g, '&quot;')}">failed</span>`
+                : '<span class="text-[8px] px-1.5 py-0.2 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-400/30 ml-1">synced</span>';
           item.innerHTML = `
-            <div>
+            <div class="min-w-0 truncate">
               <span class="font-bold ${isBuy ? 'text-emerald-300' : 'text-rose-300'}">${tr.side}</span>
               <span class="text-white font-semibold ml-1">${tr.shares} ${tr.symbol}</span>
-              <span class="text-slate-400 text-[10px] ml-1">${tr.time}</span>
+              <span class="text-slate-400 text-[10px] ml-1">${tr.time}</span>${badge}
             </div>
-            <span class="mono text-slate-200">₹${Number(tr.total).toLocaleString('en-IN', { maximumFractionDigits: 0 })}</span>
+            <span class="mono text-slate-200 shrink-0">₹${Number(tr.total).toLocaleString('en-IN', { maximumFractionDigits: 0 })}</span>
           `;
           tList.appendChild(item);
         });
       }
+      updateTradeTicketUI();
 
       if (uiState.stocksFullscreen) drawFullscreenStockChart();
     }
@@ -3252,11 +3343,13 @@
       state.transactions.slice(0, 10).forEach((tx) => {
         const li = document.createElement('li');
         li.className = 'flex items-center justify-between bg-slate-900/75 px-2.5 py-1.5 rounded-xl border border-slate-800';
-        const statusBadge = tx.syncStatus === 'pending'
-          ? '<span class="text-[9px] text-amber-300 ml-1">pending</span>'
-          : tx.source === 'bank'
-            ? '<span class="text-[9px] text-sky-300 ml-1">bank</span>'
-            : '';
+        const statusBadge = tx.source === 'android' || tx.origin === 'android' || (typeof tx.id === 'string' && tx.id.startsWith('fbt-tx-'))
+          ? '<span class="text-[9px] px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-400/35 ml-1 font-semibold">from Android</span>'
+          : tx.syncStatus === 'pending'
+            ? '<span class="text-[9px] text-amber-300 ml-1">pending</span>'
+            : tx.source === 'bank'
+              ? '<span class="text-[9px] text-sky-300 ml-1">bank</span>'
+              : '';
         li.innerHTML = `
           <div class="truncate pr-2">
             <div class="text-slate-200 font-medium truncate text-[11px]">${tx.name}</div>
@@ -3357,14 +3450,17 @@
     });
     document.getElementById('stocks-fullscreen-btn').addEventListener('click', openFullscreenStocksAR);
     document.getElementById('fs-close-btn').addEventListener('click', closeFullscreenStocksAR);
+    const tradeQtyEl = document.getElementById('trade-qty-input');
+    if (tradeQtyEl) tradeQtyEl.addEventListener('input', updateTradeTicketUI);
+    const tradeBuyEl = document.getElementById('trade-buy-btn');
+    if (tradeBuyEl) tradeBuyEl.addEventListener('click', () => submitStockTrade(uiState.selectedSymbol, 'BUY', tradeQtyEl ? tradeQtyEl.value : 1));
+    const tradeSellEl = document.getElementById('trade-sell-btn');
+    if (tradeSellEl) tradeSellEl.addEventListener('click', () => submitStockTrade(uiState.selectedSymbol, 'SELL', tradeQtyEl ? tradeQtyEl.value : 1));
     document.getElementById('fs-buy-btn').addEventListener('click', () => {
-      const tr = AuraStore.executeTrade(state, uiState.selectedSymbol, 'BUY', 1);
-      if (tr) { refreshAllUI(); showToast(`Bought 1 ${tr.symbol} @ ₹${tr.price.toFixed(2)}`); }
+      submitStockTrade(uiState.selectedSymbol, 'BUY', 1);
     });
     document.getElementById('fs-sell-btn').addEventListener('click', () => {
-      const tr = AuraStore.executeTrade(state, uiState.selectedSymbol, 'SELL', 1);
-      if (tr) { refreshAllUI(); showToast(`Sold 1 ${tr.symbol} @ ₹${tr.price.toFixed(2)}`); }
-      else showToast(`No ${uiState.selectedSymbol} shares left to sell`, true);
+      submitStockTrade(uiState.selectedSymbol, 'SELL', 1);
     });
 
     document.getElementById('open-bank-btn').addEventListener('click', () => {
@@ -3775,13 +3871,14 @@
       const uidEl = document.getElementById('fb-uid-text');
       const copyBtn = document.getElementById('fb-copy-uid-btn');
       const dbEl = document.getElementById('fb-db-text');
+      const lastSyncedEl = document.getElementById('fb-last-synced');
       const errEl = document.getElementById('fb-error-line');
       if (!pill || !authBtn) return;
 
       const renderDiag = (st) => {
         if (!st) return;
         const map = {
-          connected: ['Connected', 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'],
+          connected: ['Live', 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'],
           syncing: ['Syncing…', 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/40'],
           signed_out: ['Signed out', 'bg-slate-800 text-slate-300 border border-slate-600'],
           unconfigured: ['Needs Keys', 'bg-amber-500/20 text-amber-300 border border-amber-400/40'],
@@ -3791,6 +3888,11 @@
         pill.textContent = label;
         pill.className = `text-[9px] px-1.5 py-0.5 rounded-full font-semibold ${cls}`;
         if (dbEl && st.databaseId) { dbEl.textContent = st.databaseId; dbEl.title = st.databaseId; }
+        if (lastSyncedEl) {
+          lastSyncedEl.textContent = st.lastSyncedAt
+            ? new Date(Number(st.lastSyncedAt)).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+            : 'Never';
+        }
         if (st.uid) {
           uidEl.textContent = st.uid;
           uidEl.title = st.uid;
@@ -3831,6 +3933,45 @@
       });
 
       let isWalletHydrated = false;
+      let pendingAndroidChanges = [];
+      let pendingAndroidTradeChanges = [];
+      let androidTxUnsub = null;
+      let androidTradeUnsub = null;
+
+      const applyIncomingAndroidChanges = async (changes) => {
+        if (!Array.isArray(changes) || changes.length === 0) return;
+        if (!isWalletHydrated) {
+          pendingAndroidChanges.push(...changes);
+          return;
+        }
+        const res = await AuraStore.applyAndroidTransactionChanges(state, changes);
+        const totalMutated = res.added + res.modified + res.removed;
+        if (totalMutated > 0) {
+          refreshAllUI();
+          const deltaTxt = res.balanceDelta !== 0
+            ? ` (${res.balanceDelta > 0 ? '+' : '-'}${AuraStore.formatINR(Math.abs(res.balanceDelta))})`
+            : '';
+          showToast(`Synced ${totalMutated} change${totalMutated === 1 ? '' : 's'} from Android${deltaTxt}`);
+        }
+      };
+
+      const applyIncomingAndroidTradeChanges = async (changes) => {
+        if (!Array.isArray(changes) || changes.length === 0) return;
+        if (!isWalletHydrated) {
+          pendingAndroidTradeChanges.push(...changes);
+          return;
+        }
+        const res = await AuraStore.applyAndroidTradeChanges(state, changes);
+        const totalMutated = res.added + res.modified + res.removed;
+        if (totalMutated > 0) {
+          refreshAllUI();
+          const deltaTxt = res.balanceDelta !== 0
+            ? ` (${res.balanceDelta > 0 ? '+' : '-'}${AuraStore.formatINR(Math.abs(res.balanceDelta))})`
+            : '';
+          showToast(`Synced ${totalMutated} trade${totalMutated === 1 ? '' : 's'} from Android${deltaTxt}`);
+        }
+      };
+
       const syncWebWalletBalance = () => {
         if (!isWalletHydrated || !window.FintrixFirebase || !window.FintrixFirebase.getCurrentUser()) return;
         if (!window.FintrixFirebase.syncOpeningBalance || !state || !state.bank) return;
@@ -3845,15 +3986,37 @@
         });
       };
       window.__fintrixSyncWalletBalance = syncWebWalletBalance;
-      window.__fintrixMarkWalletHydrated = () => {
+      window.__fintrixMarkWalletHydrated = async () => {
         isWalletHydrated = true;
+        if (pendingAndroidChanges.length > 0) {
+          const queued = pendingAndroidChanges;
+          pendingAndroidChanges = [];
+          await applyIncomingAndroidChanges(queued);
+        }
+        if (pendingAndroidTradeChanges.length > 0) {
+          const queuedTrades = pendingAndroidTradeChanges;
+          pendingAndroidTradeChanges = [];
+          await applyIncomingAndroidTradeChanges(queuedTrades);
+        }
         syncWebWalletBalance();
       };
+
+      window.addEventListener('fintrix-trade-sync-updated', () => {
+        renderStocksUI();
+      });
 
       const bindFirebase = () => {
         if (!window.FintrixFirebase) return;
         window.FintrixFirebase.subscribeSyncStatus(renderDiag);
         window.FintrixFirebase.subscribeFintrixAuth((user) => {
+          if (androidTxUnsub) {
+            try { androidTxUnsub(); } catch (_) {}
+            androidTxUnsub = null;
+          }
+          if (androidTradeUnsub) {
+            try { androidTradeUnsub(); } catch (_) {}
+            androidTradeUnsub = null;
+          }
           if (user) {
             const toastMsg = document.getElementById('toast-message');
             const toastBanner = document.getElementById('toast-banner');
@@ -3862,7 +4025,33 @@
               toastBanner.classList.add('opacity-0', '-translate-y-2');
               toastBanner.classList.remove('opacity-100', 'translate-y-0');
             }
+            if (typeof window.FintrixFirebase.subscribeAndroidTransactions === 'function') {
+              androidTxUnsub = window.FintrixFirebase.subscribeAndroidTransactions((changes) => {
+                applyIncomingAndroidChanges(changes).catch((err) => {
+                  console.error('[FINTRIX Android Import] Failed:', err);
+                });
+              });
+            }
+            if (typeof window.FintrixFirebase.subscribeAndroidTrades === 'function') {
+              androidTradeUnsub = window.FintrixFirebase.subscribeAndroidTrades((changes) => {
+                applyIncomingAndroidTradeChanges(changes).catch((err) => {
+                  console.error('[FINTRIX Android Trade Import] Failed:', err);
+                });
+              });
+            }
+            if (typeof window.FintrixFirebase.flushPendingWebTrades === 'function') {
+              window.FintrixFirebase.flushPendingWebTrades((tradeId, res) => {
+                if (res && res.ok) {
+                  AuraStore.updateTradeSyncStatus(state, tradeId, 'synced', null);
+                } else if (res && res.status === 'failed') {
+                  AuraStore.updateTradeSyncStatus(state, tradeId, 'failed', res.error || 'Sync failed');
+                }
+              }).catch(() => {});
+            }
             syncWebWalletBalance();
+          } else {
+            pendingAndroidChanges = [];
+            pendingAndroidTradeChanges = [];
           }
         });
         authBtn.onclick = async () => {
