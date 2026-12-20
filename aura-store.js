@@ -110,6 +110,8 @@
       mallAllowance: 20000,
       streetAllowance: 20000,
       allowancesResetAt: null,
+      openingBalanceSent: false,
+      openingBalanceAmount: null,
       monthlyIncome: 65000,
       savingsGoal: 25000,
       currentDay: 14,
@@ -385,6 +387,14 @@
     const resetAtVal = hasResetCol
       ? (settings.allowances_reset_at !== null && settings.allowances_reset_at !== undefined ? Number(settings.allowances_reset_at) : null)
       : (prevCached.allowancesResetAt !== undefined ? prevCached.allowancesResetAt : null);
+    const hasOpeningFlagCol = Object.prototype.hasOwnProperty.call(settings, 'opening_balance_sent');
+    const hasOpeningAmtCol = Object.prototype.hasOwnProperty.call(settings, 'opening_balance_amount');
+    const openingBalanceSentVal = hasOpeningFlagCol
+      ? Boolean(settings.opening_balance_sent)
+      : Boolean(prevCached.openingBalanceSent);
+    const openingBalanceAmountVal = hasOpeningAmtCol
+      ? (settings.opening_balance_amount !== null && settings.opening_balance_amount !== undefined ? Number(settings.opening_balance_amount) : null)
+      : (prevCached.openingBalanceAmount ?? null);
 
     const state = {
       user: formatUser(currentUser),
@@ -392,6 +402,8 @@
       mallAllowance: mallAllowanceVal,
       streetAllowance: streetAllowanceVal,
       allowancesResetAt: resetAtVal,
+      openingBalanceSent: openingBalanceSentVal,
+      openingBalanceAmount: openingBalanceAmountVal,
       monthlyIncome: Number(settings.monthly_income ?? 65000),
       savingsGoal: Number(settings.savings_goal ?? 25000),
       currentDay: Number(settings.current_day ?? 14),
@@ -534,6 +546,13 @@
       .reduce((sum, tx) => sum + Number(tx.amount || 0), 0);
   }
 
+  function getAvailableWalletBalance(state) {
+    const synced = state && state.bank ? Number(state.bank.syncedAccountBalance) : NaN;
+    if (!Number.isFinite(synced)) return null;
+    const pending = getPendingSpend(state);
+    return Math.max(0, Math.round(synced - (Number.isFinite(pending) ? pending : 0)));
+  }
+
   function getPortfolioSummary(state) {
     const stocks = Array.isArray(state.stocks) ? state.stocks : [];
     let invested = 0, value = 0, dayOpen = 0;
@@ -617,7 +636,27 @@
     const crossesCategoryCap = hasCategoryData ? numAmount > categoryRemaining : false;
     const categoryOverage = crossesCategoryCap ? numAmount - categoryRemaining : 0;
 
-    const isUnknown = !hasAllowanceData && !hasCategoryData;
+    const walletBalance = getAvailableWalletBalance(state);
+    const hasWalletData = hasValidAmount && walletBalance !== null && Number.isFinite(walletBalance);
+    const insufficientBalance = hasWalletData ? numAmount > walletBalance : false;
+    const balanceShortfall = insufficientBalance ? numAmount - walletBalance : 0;
+    const usableNow = hasAllowanceData && hasWalletData
+      ? Math.min(Math.max(0, allowanceRemaining), walletBalance)
+      : hasWalletData
+        ? walletBalance
+        : hasAllowanceData
+          ? Math.max(0, allowanceRemaining)
+          : null;
+    const limitedByBalance = hasAllowanceData && hasWalletData && walletBalance < Math.max(0, allowanceRemaining);
+
+    const isUnknown = !hasAllowanceData && !hasCategoryData && !hasWalletData;
+    const blockReason = insufficientBalance
+      ? 'Insufficient balance'
+      : crossesAllowance
+        ? 'Crosses allowance'
+        : crossesCategoryCap
+          ? 'Crosses category cap'
+          : null;
 
     return {
       env: activeEnv,
@@ -629,13 +668,19 @@
       allowanceRemaining,
       crossesAllowance,
       allowanceOverage,
+      walletBalance,
+      insufficientBalance,
+      balanceShortfall,
+      usableNow,
+      limitedByBalance,
+      blockReason,
       categoryCap: hasValidCatCap ? rawCatCap : null,
       categorySpent,
       categoryRemaining,
       crossesCategoryCap,
       categoryOverage,
       isUnknown,
-      requiresDoubleConfirm: crossesAllowance || crossesCategoryCap,
+      requiresDoubleConfirm: insufficientBalance || crossesAllowance || crossesCategoryCap,
       workHours: hasValidAmount ? Math.max(0.2, numAmount / 740).toFixed(1) : '—',
       emi3Month: hasValidAmount ? Math.round(numAmount / 3) : 0
     };
@@ -1001,7 +1046,7 @@
     state.trades.sort((a, b) => Number(b.timestamp || 0) - Number(a.timestamp || 0));
     state.transactions.sort((a, b) => Number(b.timestamp || 0) - Number(a.timestamp || 0));
     if (totalBalanceDelta !== 0 && state.bank) {
-      state.bank.syncedAccountBalance = Math.max(0, Math.round(Number(state.bank.syncedAccountBalance || 0) + totalBalanceDelta));
+      state.bank.syncedAccountBalance = Math.round(Number(state.bank.syncedAccountBalance || 0) + totalBalanceDelta);
     }
     saveState(state);
 
@@ -1286,7 +1331,7 @@
 
     state.transactions.sort((a, b) => Number(b.timestamp || 0) - Number(a.timestamp || 0));
     if (balanceDelta !== 0 && state.bank) {
-      state.bank.syncedAccountBalance = Math.max(0, Math.round(Number(state.bank.syncedAccountBalance || 0) + balanceDelta));
+      state.bank.syncedAccountBalance = Math.round(Number(state.bank.syncedAccountBalance || 0) + balanceDelta);
     }
     saveState(state);
 
@@ -1331,6 +1376,31 @@
     }
 
     return { added, modified, removed, skipped, balanceDelta };
+  }
+
+  async function markOpeningBalanceSent(state, amount) {
+    const safeAmt = amount !== null && amount !== undefined && Number.isFinite(Number(amount))
+      ? Math.round(Number(amount))
+      : null;
+    state.openingBalanceSent = true;
+    state.openingBalanceAmount = safeAmt;
+    saveState(state);
+
+    const client = getClient();
+    const userId = uid();
+    if (!client || !userId) return { ok: true, localOnly: true };
+
+    const { error } = await client.from('user_settings').update({
+      opening_balance_sent: true,
+      opening_balance_amount: safeAmt,
+      updated_at: new Date().toISOString()
+    }).eq('user_id', userId);
+
+    if (!error) return { ok: true };
+    if (isMissingColumnError(error, 'opening_balance_sent') || isMissingColumnError(error, 'opening_balance_amount')) {
+      return { ok: true, needsMigration: true, error: error.message };
+    }
+    return { ok: false, error: error.message };
   }
 
   function setEnvironment(state, envId) {
@@ -1438,10 +1508,10 @@
   global.AuraStore = {
     STORAGE_KEY, ENVIRONMENTS, CATEGORY_CAPS, CATEGORY_KEY_MAP,
     loadState, saveState, resetState,
-    getSessionSpend, getAllowanceLimit, getPortfolioSummary, executeTrade, getPendingSpend,
+    getSessionSpend, getAllowanceLimit, getAvailableWalletBalance, getPortfolioSummary, executeTrade, getPendingSpend,
     getCategoryTotals, getCategorySpentByName, getCategoryRemaining, evaluatePurchase,
     addTransaction, addWishlistItem, removeWishlistItem,
-    setBankInterval, setAllowanceLimits, resetAllowances, applyAndroidTransactionChanges, applyAndroidTradeChanges, validateTrade, updateTradeSyncStatus, setEnvironment, setDay, performBankSync,
+    setBankInterval, setAllowanceLimits, resetAllowances, markOpeningBalanceSent, applyAndroidTransactionChanges, applyAndroidTradeChanges, validateTrade, updateTradeSyncStatus, setEnvironment, setDay, performBankSync,
     connectLiveSync, fetchServerInfo,
     ensureAuth, signIn, signUp, signInWithGoogleIdToken, logout, onUpdate, getSyncStatus,
     formatCountdown, formatINR, formatRelativeTime, getTotalsForDay
