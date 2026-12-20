@@ -108,6 +108,8 @@
         : null,
       environment: 'mall',
       mallAllowance: 20000,
+      streetAllowance: 20000,
+      allowancesResetAt: null,
       monthlyIncome: 65000,
       savingsGoal: 25000,
       currentDay: 14,
@@ -141,6 +143,9 @@
         if (parsed && parsed.bank && Array.isArray(parsed.transactions)) {
           if (!Array.isArray(parsed.stocks) || !parsed.stocks.length) parsed.stocks = makeInitialStocks();
           if (!Array.isArray(parsed.trades)) parsed.trades = [];
+          if (parsed.mallAllowance === undefined) parsed.mallAllowance = 20000;
+          if (parsed.streetAllowance === undefined) parsed.streetAllowance = Number(parsed.mallAllowance ?? 20000);
+          if (parsed.allowancesResetAt === undefined) parsed.allowancesResetAt = null;
           currentStateCache = parsed;
           return parsed;
         }
@@ -370,10 +375,23 @@
     });
 
     const settings = stRes.data || {};
+    const prevCached = currentStateCache || {};
+    const hasStreetCol = Object.prototype.hasOwnProperty.call(settings, 'street_allowance');
+    const hasResetCol = Object.prototype.hasOwnProperty.call(settings, 'allowances_reset_at');
+    const mallAllowanceVal = Number(settings.mall_allowance ?? prevCached.mallAllowance ?? 20000);
+    const streetAllowanceVal = hasStreetCol && settings.street_allowance !== null && settings.street_allowance !== undefined
+      ? Number(settings.street_allowance)
+      : Number(prevCached.streetAllowance ?? mallAllowanceVal);
+    const resetAtVal = hasResetCol
+      ? (settings.allowances_reset_at !== null && settings.allowances_reset_at !== undefined ? Number(settings.allowances_reset_at) : null)
+      : (prevCached.allowancesResetAt !== undefined ? prevCached.allowancesResetAt : null);
+
     const state = {
       user: formatUser(currentUser),
       environment: settings.environment || 'mall',
-      mallAllowance: Number(settings.mall_allowance ?? 20000),
+      mallAllowance: mallAllowanceVal,
+      streetAllowance: streetAllowanceVal,
+      allowancesResetAt: resetAtVal,
       monthlyIncome: Number(settings.monthly_income ?? 65000),
       savingsGoal: Number(settings.savings_goal ?? 25000),
       currentDay: Number(settings.current_day ?? 14),
@@ -469,9 +487,23 @@
   }
 
   // --- Financial Calculations ---
-  function getSessionSpend(state) {
+  function getAllowanceLimit(state, env) {
+    const target = env || (state && state.environment) || 'mall';
+    return target === 'street'
+      ? Number(state.streetAllowance ?? state.mallAllowance ?? 20000)
+      : Number(state.mallAllowance ?? 20000);
+  }
+
+  function getSessionSpend(state, env) {
+    const resetAt = state && state.allowancesResetAt ? Number(state.allowancesResetAt) : 0;
     return (state.transactions || [])
-      .filter((tx) => tx.source !== 'trade')
+      .filter((tx) => {
+        if (tx.source === 'trade') return false;
+        if (resetAt && Number(tx.timestamp || 0) <= resetAt) return false;
+        if (env === 'street') return tx.source === 'street';
+        if (env === 'mall') return tx.source !== 'street';
+        return true;
+      })
       .reduce((sum, tx) => sum + Number(tx.amount || 0), 0);
   }
 
@@ -518,11 +550,13 @@
 
   function evaluatePurchase(state, amount, category) {
     const numAmount = Number(amount) || 0;
-    const currentSpent = getSessionSpend(state);
+    const activeEnv = (state && state.environment) === 'street' ? 'street' : 'mall';
+    const allowanceLimit = getAllowanceLimit(state, activeEnv);
+    const currentSpent = getSessionSpend(state, activeEnv);
     const projectedSpent = currentSpent + numAmount;
-    const allowanceRemaining = state.mallAllowance - currentSpent;
-    const crossesAllowance = projectedSpent > state.mallAllowance;
-    const allowanceOverage = Math.max(0, projectedSpent - state.mallAllowance);
+    const allowanceRemaining = allowanceLimit - currentSpent;
+    const crossesAllowance = projectedSpent > allowanceLimit;
+    const allowanceOverage = Math.max(0, projectedSpent - allowanceLimit);
 
     const categoryCap = CATEGORY_CAPS[category] || 10000;
     const categorySpent = getCategorySpentByName(state, category);
@@ -532,7 +566,7 @@
 
     return {
       amount: numAmount, category, currentSpent, projectedSpent,
-      allowanceRemaining, crossesAllowance, allowanceOverage,
+      allowanceLimit, allowanceRemaining, crossesAllowance, allowanceOverage,
       categoryCap, categorySpent, categoryRemaining, crossesCategoryCap, categoryOverage,
       requiresDoubleConfirm: crossesAllowance || crossesCategoryCap,
       workHours: Math.max(0.2, numAmount / 740).toFixed(1),
@@ -689,6 +723,85 @@
     }
   }
 
+  function isMissingColumnError(error, colName) {
+    if (!error) return false;
+    const msg = String(error.message || '').toLowerCase();
+    const code = String(error.code || '');
+    return code === 'PGRST204' || code === '42703' || msg.includes(colName.toLowerCase());
+  }
+
+  async function setAllowanceLimits(state, mallLimit, streetLimit) {
+    const mall = Math.trunc(Number(mallLimit));
+    const street = Math.trunc(Number(streetLimit));
+    if (!Number.isInteger(mall) || mall < 0 || mall > 10000000) {
+      return { ok: false, error: 'Mall allowance must be a whole number between 0 and 10,000,000.' };
+    }
+    if (!Number.isInteger(street) || street < 0 || street > 10000000) {
+      return { ok: false, error: 'Street allowance must be a whole number between 0 and 10,000,000.' };
+    }
+    state.mallAllowance = mall;
+    state.streetAllowance = street;
+    saveState(state);
+
+    const client = getClient();
+    const userId = uid();
+    if (!client || !userId) return { ok: true, localOnly: true };
+
+    const nowIso = new Date().toISOString();
+    const { error } = await client.from('user_settings').update({
+      mall_allowance: mall,
+      street_allowance: street,
+      updated_at: nowIso
+    }).eq('user_id', userId);
+
+    if (!error) return { ok: true };
+
+    if (isMissingColumnError(error, 'street_allowance')) {
+      const fallback = await client.from('user_settings').update({
+        mall_allowance: mall,
+        updated_at: nowIso
+      }).eq('user_id', userId);
+      if (fallback.error) {
+        return { ok: false, error: fallback.error.message };
+      }
+      return {
+        ok: true,
+        needsMigration: true,
+        error: 'Mall limit saved to Supabase; Street limit cached locally until street_allowance column is added.'
+      };
+    }
+
+    return { ok: false, error: error.message };
+  }
+
+  async function resetAllowances(state) {
+    const ts = Date.now();
+    state.allowancesResetAt = ts;
+    saveState(state);
+
+    const client = getClient();
+    const userId = uid();
+    if (!client || !userId) return { ok: true, allowancesResetAt: ts, localOnly: true };
+
+    const { error } = await client.from('user_settings').update({
+      allowances_reset_at: ts,
+      updated_at: new Date().toISOString()
+    }).eq('user_id', userId);
+
+    if (!error) return { ok: true, allowancesResetAt: ts };
+
+    if (isMissingColumnError(error, 'allowances_reset_at')) {
+      return {
+        ok: true,
+        allowancesResetAt: ts,
+        needsMigration: true,
+        error: 'Reset saved locally. Add allowances_reset_at column in Supabase to sync across devices.'
+      };
+    }
+
+    return { ok: false, error: error.message, allowancesResetAt: ts };
+  }
+
   function setEnvironment(state, envId) {
     state.environment = envId === 'street' ? 'street' : 'mall';
     saveState(state);
@@ -794,10 +907,10 @@
   global.AuraStore = {
     STORAGE_KEY, ENVIRONMENTS, CATEGORY_CAPS, CATEGORY_KEY_MAP,
     loadState, saveState, resetState,
-    getSessionSpend, getPortfolioSummary, executeTrade, getPendingSpend,
+    getSessionSpend, getAllowanceLimit, getPortfolioSummary, executeTrade, getPendingSpend,
     getCategoryTotals, getCategorySpentByName, getCategoryRemaining, evaluatePurchase,
     addTransaction, addWishlistItem, removeWishlistItem,
-    setBankInterval, setEnvironment, setDay, performBankSync,
+    setBankInterval, setAllowanceLimits, resetAllowances, setEnvironment, setDay, performBankSync,
     connectLiveSync, fetchServerInfo,
     ensureAuth, signIn, signUp, signInWithGoogleIdToken, logout, onUpdate, getSyncStatus,
     formatCountdown, formatINR, formatRelativeTime, getTotalsForDay

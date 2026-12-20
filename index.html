@@ -326,16 +326,19 @@
           </div>
         </div>
 
-        <!-- Allowance Gauge -->
-        <div class="flex-1 min-w-[140px] max-w-sm">
+        <!-- Allowance Gauge (click to edit limits / reset) -->
+        <button id="open-allowances-btn" type="button" class="flex-1 min-w-[140px] max-w-sm text-left group cursor-pointer rounded-xl px-2 py-1 -mx-1 hover:bg-slate-900/55 transition" title="Edit Mall &amp; Street Allowances">
           <div class="flex justify-between items-baseline text-[11px] mb-1 gap-2">
-            <span class="text-slate-300 font-medium truncate" id="hud-allowance-label">Weekend Mall Allowance</span>
+            <span class="text-slate-300 group-hover:text-white font-medium truncate inline-flex items-center gap-1">
+              <span id="hud-allowance-label">Weekend Mall Allowance</span>
+              <span class="text-[10px] text-cyan-300/75 group-hover:text-cyan-300" aria-hidden="true">✎</span>
+            </span>
             <span class="mono font-semibold text-cyan-300 whitespace-nowrap" id="hud-budget-text">₹12,500 / ₹20,000 left</span>
           </div>
           <div class="w-full h-1.5 rounded-full bg-slate-800/90 overflow-hidden border border-slate-700/70">
             <div id="hud-budget-bar" class="h-full rounded-full bg-gradient-to-r from-emerald-400 via-cyan-400 to-sky-400 transition-all duration-500" style="width: 62.5%;"></div>
           </div>
-        </div>
+        </button>
 
         <!-- Right Quick Telemetry Pills -->
         <div class="flex items-center gap-1.5 shrink-0">
@@ -749,6 +752,94 @@
         <button id="submit-custom-expense" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-emerald-500 text-slate-950 font-bold text-xs mt-1 hover:opacity-95 transition cursor-pointer">
           Add to FINTRIX Wallet
         </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Allowances Settings Modal (Mall & Street Limits + Non-Destructive Reset) -->
+  <div id="allowances-modal" class="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm hidden items-center justify-center p-4 pointer-events-auto">
+    <div class="ar-glass rounded-2xl p-5 w-full max-w-md shadow-2xl">
+      <div class="flex items-center justify-between mb-3">
+        <div>
+          <h3 class="text-sm font-bold text-white">Allowances</h3>
+          <p class="text-[11px] text-slate-400">Edit Mall &amp; Street limits or reset session counters.</p>
+        </div>
+        <button id="close-allowances-btn" type="button" class="text-slate-400 hover:text-white text-xs px-2 py-0.5 rounded-lg bg-slate-800 cursor-pointer">✕</button>
+      </div>
+
+      <!-- Live Bars Preview -->
+      <div class="space-y-2.5 bg-slate-950/75 border border-slate-800 rounded-xl p-3 mb-4">
+        <div>
+          <div class="flex justify-between items-baseline text-[11px] mb-1 gap-2">
+            <span class="text-slate-300 font-medium">🏬 Mall Allowance</span>
+            <span id="al-mall-preview-text" class="mono font-semibold text-cyan-300">₹20,000 / ₹20,000 left</span>
+          </div>
+          <div class="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden border border-slate-700/70">
+            <div id="al-mall-preview-bar" class="h-full rounded-full bg-gradient-to-r from-emerald-400 via-cyan-400 to-sky-400 transition-all duration-300" style="width: 100%;"></div>
+          </div>
+          <div id="al-mall-spent-meta" class="text-[10px] text-slate-400 mt-0.5 mono">Spent: ₹0</div>
+        </div>
+        <div>
+          <div class="flex justify-between items-baseline text-[11px] mb-1 gap-2">
+            <span class="text-slate-300 font-medium">🌃 Street Allowance</span>
+            <span id="al-street-preview-text" class="mono font-semibold text-cyan-300">₹20,000 / ₹20,000 left</span>
+          </div>
+          <div class="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden border border-slate-700/70">
+            <div id="al-street-preview-bar" class="h-full rounded-full bg-gradient-to-r from-emerald-400 via-cyan-400 to-sky-400 transition-all duration-300" style="width: 100%;"></div>
+          </div>
+          <div id="al-street-spent-meta" class="text-[10px] text-slate-400 mt-0.5 mono">Spent: ₹0</div>
+        </div>
+      </div>
+
+      <!-- Limit Inputs -->
+      <div class="space-y-3 mb-3">
+        <div>
+          <label for="allowance-mall-input" class="block text-[11px] font-medium text-slate-300 mb-1">Mall allowance limit (₹)</label>
+          <input id="allowance-mall-input" type="number" min="0" max="10000000" step="1" inputmode="numeric" placeholder="20000" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white mono text-xs focus:outline-none focus:border-cyan-400" />
+          <p id="allowance-mall-error" class="hidden text-[10px] text-rose-300 mt-1"></p>
+        </div>
+        <div>
+          <label for="allowance-street-input" class="block text-[11px] font-medium text-slate-300 mb-1">Street allowance limit (₹)</label>
+          <input id="allowance-street-input" type="number" min="0" max="10000000" step="1" inputmode="numeric" placeholder="20000" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white mono text-xs focus:outline-none focus:border-cyan-400" />
+          <p id="allowance-street-error" class="hidden text-[10px] text-rose-300 mt-1"></p>
+        </div>
+      </div>
+
+      <div id="allowance-status-msg" class="hidden mb-3 px-3 py-2 rounded-xl text-[11px] leading-snug"></div>
+
+      <div class="flex gap-2 mb-4">
+        <button id="allowance-cancel-btn" type="button" class="flex-1 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs cursor-pointer">
+          Cancel
+        </button>
+        <button id="allowance-save-btn" type="button" class="flex-1 py-2 rounded-xl bg-gradient-to-r from-cyan-500 to-emerald-500 hover:from-cyan-400 hover:to-emerald-400 disabled:opacity-45 disabled:cursor-not-allowed text-slate-950 font-bold text-xs cursor-pointer">
+          Save Limits
+        </button>
+      </div>
+
+      <!-- Non-Destructive Reset -->
+      <div class="pt-3 border-t border-slate-800">
+        <div class="flex items-center justify-between gap-2 mb-2">
+          <div>
+            <div class="text-[11px] font-semibold text-slate-200">Reset session spending</div>
+            <div id="allowance-last-reset" class="text-[10px] text-slate-400">Last reset: Never</div>
+          </div>
+          <button id="allowance-reset-btn" type="button" class="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/45 text-amber-200 font-semibold text-[11px] cursor-pointer whitespace-nowrap">
+            Reset allowances
+          </button>
+        </div>
+        <div id="allowance-reset-confirm" class="hidden bg-amber-950/50 border border-amber-500/40 rounded-xl p-2.5 space-y-2">
+          <p class="text-[11px] text-amber-100 leading-snug">
+            Reset Mall and Street allowances? Your transactions and balance won't be deleted.
+          </p>
+          <div class="flex gap-2">
+            <button id="allowance-reset-cancel-btn" type="button" class="flex-1 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-200 font-semibold text-[11px] cursor-pointer">
+              Cancel
+            </button>
+            <button id="allowance-reset-confirm-btn" type="button" class="flex-1 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-[11px] cursor-pointer">
+              Confirm Reset
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -2553,7 +2644,8 @@
 
       wishBtn.classList.remove('hidden');
       const ev = AuraStore.evaluatePurchase(state, info.price, info.category);
-      const pct = ((info.price / state.mallAllowance) * 100).toFixed(1);
+      const activeLimit = AuraStore.getAllowanceLimit(state, getActiveEnv());
+      const pct = activeLimit > 0 ? ((info.price / activeLimit) * 100).toFixed(1) : '—';
       priceEl.textContent = AuraStore.formatINR(info.price);
       document.getElementById('callout-impact').textContent = `-${pct}% of cap`;
 
@@ -3058,21 +3150,69 @@
       });
     }
 
+    function applyAllowanceBarUI(barEl, textEl, spent, limit) {
+      const safeLimit = Math.max(0, Number(limit) || 0);
+      const safeSpent = Math.max(0, Number(spent) || 0);
+      const rawRem = safeLimit - safeSpent;
+      if (rawRem < 0) {
+        const overBy = Math.abs(rawRem);
+        textEl.textContent = `Over by ${AuraStore.formatINR(overBy)} / ${AuraStore.formatINR(safeLimit)}`;
+        textEl.className = 'mono font-semibold text-rose-300 whitespace-nowrap';
+        barEl.style.width = '100%';
+        barEl.className = 'h-full rounded-full bg-gradient-to-r from-rose-600 to-rose-400 transition-all duration-500';
+      } else {
+        const pctRem = safeLimit > 0 ? Math.max(0, Math.min(100, (rawRem / safeLimit) * 100)) : 0;
+        textEl.textContent = `${AuraStore.formatINR(rawRem)} / ${AuraStore.formatINR(safeLimit)} left`;
+        textEl.className = 'mono font-semibold text-cyan-300 whitespace-nowrap';
+        barEl.style.width = `${pctRem}%`;
+        barEl.className = safeLimit === 0
+          ? 'h-full rounded-full bg-slate-600 transition-all duration-500'
+          : pctRem < 20
+            ? 'h-full rounded-full bg-gradient-to-r from-rose-500 to-amber-400 transition-all duration-500'
+            : pctRem < 45
+              ? 'h-full rounded-full bg-gradient-to-r from-amber-400 to-yellow-300 transition-all duration-500'
+              : 'h-full rounded-full bg-gradient-to-r from-emerald-400 via-cyan-400 to-sky-400 transition-all duration-500';
+      }
+    }
+
+    function updateAllowancesModalPreview() {
+      const mSpent = AuraStore.getSessionSpend(state, 'mall');
+      const sSpent = AuraStore.getSessionSpend(state, 'street');
+      const mLimit = AuraStore.getAllowanceLimit(state, 'mall');
+      const sLimit = AuraStore.getAllowanceLimit(state, 'street');
+      const mBar = document.getElementById('al-mall-preview-bar');
+      const sBar = document.getElementById('al-street-preview-bar');
+      if (mBar) {
+        applyAllowanceBarUI(mBar, document.getElementById('al-mall-preview-text'), mSpent, mLimit);
+        document.getElementById('al-mall-spent-meta').textContent = `Spent since reset: ${AuraStore.formatINR(mSpent)}`;
+      }
+      if (sBar) {
+        applyAllowanceBarUI(sBar, document.getElementById('al-street-preview-text'), sSpent, sLimit);
+        document.getElementById('al-street-spent-meta').textContent = `Spent since reset: ${AuraStore.formatINR(sSpent)}`;
+      }
+      const lastResetEl = document.getElementById('allowance-last-reset');
+      if (lastResetEl) {
+        lastResetEl.textContent = state.allowancesResetAt
+          ? `Last reset: ${new Date(Number(state.allowancesResetAt)).toLocaleString()}`
+          : 'Last reset: Never';
+      }
+    }
+
     function refreshAllUI() {
-      const spent = AuraStore.getSessionSpend(state);
-      const rem = Math.max(0, state.mallAllowance - spent);
-      const pctRem = Math.max(0, Math.min(100, (rem / state.mallAllowance) * 100));
+      const activeEnv = getActiveEnv();
+      const activeLimit = AuraStore.getAllowanceLimit(state, activeEnv);
+      const activeSpent = AuraStore.getSessionSpend(state, activeEnv);
+      const totalSessionSpent = AuraStore.getSessionSpend(state);
 
-      document.getElementById('hud-budget-text').textContent = `${AuraStore.formatINR(rem)} / ${AuraStore.formatINR(state.mallAllowance)} left`;
-      const bar = document.getElementById('hud-budget-bar');
-      bar.style.width = `${pctRem}%`;
-      bar.className = pctRem < 20
-        ? 'h-full rounded-full bg-gradient-to-r from-rose-500 to-amber-400 transition-all duration-500'
-        : pctRem < 45
-          ? 'h-full rounded-full bg-gradient-to-r from-amber-400 to-yellow-300 transition-all duration-500'
-          : 'h-full rounded-full bg-gradient-to-r from-emerald-400 via-cyan-400 to-sky-400 transition-all duration-500';
+      applyAllowanceBarUI(
+        document.getElementById('hud-budget-bar'),
+        document.getElementById('hud-budget-text'),
+        activeSpent,
+        activeLimit
+      );
+      updateAllowancesModalPreview();
 
-      document.getElementById('hud-spent-today').textContent = AuraStore.formatINR(spent);
+      document.getElementById('hud-spent-today').textContent = AuraStore.formatINR(totalSessionSpent);
       document.getElementById('hud-tx-count').textContent = `${state.transactions.length}`;
       document.getElementById('hud-wishlist-count').textContent = `${state.wishlist.length}`;
 
@@ -3275,6 +3415,146 @@
       refreshAllUI();
       showToast('Simulation & bank feed reset');
     });
+
+    // Wire Allowances Settings Modal (Mall & Street Limits + Reset with Confirmation)
+    (function initAllowancesModal() {
+      const modal = document.getElementById('allowances-modal');
+      const openBtn = document.getElementById('open-allowances-btn');
+      const closeBtn = document.getElementById('close-allowances-btn');
+      const cancelBtn = document.getElementById('allowance-cancel-btn');
+      const saveBtn = document.getElementById('allowance-save-btn');
+      const mallInput = document.getElementById('allowance-mall-input');
+      const streetInput = document.getElementById('allowance-street-input');
+      const mallErr = document.getElementById('allowance-mall-error');
+      const streetErr = document.getElementById('allowance-street-error');
+      const statusMsg = document.getElementById('allowance-status-msg');
+      const resetBtn = document.getElementById('allowance-reset-btn');
+      const resetConfirmBox = document.getElementById('allowance-reset-confirm');
+      const resetCancelBtn = document.getElementById('allowance-reset-cancel-btn');
+      const resetConfirmBtn = document.getElementById('allowance-reset-confirm-btn');
+      if (!modal || !openBtn) return;
+
+      const MAX_LIMIT = 10000000;
+
+      const showStatus = (msg, tone = 'ok') => {
+        statusMsg.textContent = msg;
+        statusMsg.className = tone === 'error'
+          ? 'mb-3 px-3 py-2 rounded-xl text-[11px] leading-snug bg-rose-950/75 border border-rose-500/45 text-rose-200'
+          : tone === 'warn'
+            ? 'mb-3 px-3 py-2 rounded-xl text-[11px] leading-snug bg-amber-950/70 border border-amber-500/45 text-amber-200'
+            : 'mb-3 px-3 py-2 rounded-xl text-[11px] leading-snug bg-emerald-950/70 border border-emerald-500/45 text-emerald-200';
+      };
+
+      const hideStatus = () => {
+        statusMsg.textContent = '';
+        statusMsg.className = 'hidden mb-3 px-3 py-2 rounded-xl text-[11px] leading-snug';
+      };
+
+      const validateLimit = (raw, label) => {
+        const str = String(raw ?? '').trim();
+        if (!str) return { valid: false, error: `${label} limit is required.` };
+        if (!/^\d+$/.test(str)) return { valid: false, error: `Enter a whole number (no decimals or symbols) for ${label}.` };
+        const n = Number(str);
+        if (!Number.isFinite(n) || !Number.isInteger(n)) return { valid: false, error: `${label} limit must be a valid whole number.` };
+        if (n < 0) return { valid: false, error: `${label} limit must be at least ₹0.` };
+        if (n > MAX_LIMIT) return { valid: false, error: `${label} limit cannot exceed ₹10,000,000.` };
+        return { valid: true, value: n };
+      };
+
+      const validateForm = () => {
+        const m = validateLimit(mallInput.value, 'Mall');
+        const s = validateLimit(streetInput.value, 'Street');
+        mallErr.textContent = m.valid ? '' : m.error;
+        mallErr.classList.toggle('hidden', m.valid);
+        streetErr.textContent = s.valid ? '' : s.error;
+        streetErr.classList.toggle('hidden', s.valid);
+        saveBtn.disabled = !(m.valid && s.valid);
+        return { m, s };
+      };
+
+      const openModal = () => {
+        hideStatus();
+        resetConfirmBox.classList.add('hidden');
+        mallInput.value = String(Math.round(AuraStore.getAllowanceLimit(state, 'mall')));
+        streetInput.value = String(Math.round(AuraStore.getAllowanceLimit(state, 'street')));
+        updateAllowancesModalPreview();
+        validateForm();
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+      };
+
+      const closeModal = () => {
+        resetConfirmBox.classList.add('hidden');
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+      };
+
+      openBtn.addEventListener('click', openModal);
+      closeBtn.addEventListener('click', closeModal);
+      cancelBtn.addEventListener('click', closeModal);
+      modal.addEventListener('click', (e) => {
+        if (e.target === modal) closeModal();
+      });
+
+      mallInput.addEventListener('input', () => { hideStatus(); validateForm(); });
+      streetInput.addEventListener('input', () => { hideStatus(); validateForm(); });
+
+      saveBtn.addEventListener('click', async () => {
+        const { m, s } = validateForm();
+        if (!m.valid || !s.valid) return;
+        saveBtn.disabled = true;
+        const prev = saveBtn.textContent;
+        saveBtn.textContent = 'Saving…';
+        try {
+          const res = await AuraStore.setAllowanceLimits(state, m.value, s.value);
+          refreshAllUI();
+          if (res.ok && res.needsMigration) {
+            showStatus(res.error, 'warn');
+            showToast('Limits updated (run SQL for cross-device Street sync)', true);
+          } else if (res.ok) {
+            showStatus(`Saved: Mall ${AuraStore.formatINR(m.value)}, Street ${AuraStore.formatINR(s.value)}.`, 'ok');
+            showToast('Allowance limits saved');
+          } else {
+            showStatus(res.error || 'Failed to save allowance limits.', 'error');
+            showToast(res.error || 'Failed to save allowance limits', true);
+          }
+        } finally {
+          saveBtn.textContent = prev;
+          validateForm();
+        }
+      });
+
+      resetBtn.addEventListener('click', () => {
+        hideStatus();
+        resetConfirmBox.classList.remove('hidden');
+      });
+      resetCancelBtn.addEventListener('click', () => {
+        resetConfirmBox.classList.add('hidden');
+      });
+      resetConfirmBtn.addEventListener('click', async () => {
+        resetConfirmBtn.disabled = true;
+        const prev = resetConfirmBtn.textContent;
+        resetConfirmBtn.textContent = 'Resetting…';
+        try {
+          const res = await AuraStore.resetAllowances(state);
+          resetConfirmBox.classList.add('hidden');
+          refreshAllUI();
+          if (res.ok && res.needsMigration) {
+            showStatus(res.error, 'warn');
+            showToast('Allowances reset locally (run SQL for cloud sync)', true);
+          } else if (res.ok) {
+            showStatus('Allowances reset to ₹0 spent. Your transactions and balance are untouched.', 'ok');
+            showToast('Allowances reset to ₹0 spent');
+          } else {
+            showStatus(res.error || 'Failed to sync allowance reset.', 'error');
+            showToast(res.error || 'Failed to sync allowance reset', true);
+          }
+        } finally {
+          resetConfirmBtn.disabled = false;
+          resetConfirmBtn.textContent = prev;
+        }
+      });
+    })();
 
     window.addEventListener('resize', () => {
       camera.aspect = window.innerWidth / window.innerHeight;
