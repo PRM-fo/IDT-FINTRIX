@@ -148,7 +148,6 @@
     <!-- Destination Switcher -->
     <div class="flex items-center justify-center gap-3 mt-4 text-[11px] text-slate-400">
       <button type="button" data-dest="./index.html" class="dest-chip px-2.5 py-1 rounded-full bg-slate-900/80 border border-cyan-400/40 text-cyan-200 cursor-pointer">Launch 3D AR</button>
-      <a href="./mobile-login.html" class="px-2.5 py-1 rounded-full bg-slate-900/80 border border-slate-700 text-slate-300 hover:text-white cursor-pointer">Mobile Login →</a>
     </div>
   </main>
 
@@ -242,7 +241,7 @@
           : 'dest-chip px-2.5 py-1 rounded-full bg-slate-900/80 border border-slate-700 text-slate-400 hover:text-white cursor-pointer';
       });
     }
-    setDest(nextUrl.includes('mobile') ? './mobile.html' : './index.html');
+    setDest('./index.html');
     document.querySelectorAll('.dest-chip').forEach((b) => b.addEventListener('click', () => setDest(b.dataset.dest)));
 
     function setMode(m) {

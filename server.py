@@ -560,7 +560,6 @@ class FintrixHandler(SimpleHTTPRequestHandler):
             return self._send_json({
                 'lanIp': ip,
                 'port': SERVER_PORT,
-                'mobileUrl': f"http://{ip}:{SERVER_PORT}/mobile.html",
                 'desktopUrl': f"http://{ip}:{SERVER_PORT}/",
                 'loginUrl': f"http://{ip}:{SERVER_PORT}/login.html",
                 'clients': count,
@@ -848,10 +847,8 @@ def main():
     lan_ip = get_lan_ip()
     print(f"FINTRIX Auth + SQLite Sync Server running (DB: {DB_PATH}):")
     print(f"  Desktop Login  : http://127.0.0.1:{args.port}/login.html")
-    print(f"  Mobile Login   : http://127.0.0.1:{args.port}/mobile-login.html")
     print(f"  Desktop 3D AR  : http://127.0.0.1:{args.port}/")
-    print(f"  Mobile Live    : http://127.0.0.1:{args.port}/mobile.html")
-    print(f"  LAN Mobile     : http://{lan_ip}:{args.port}/login.html")
+    print(f"  LAN Access     : http://{lan_ip}:{args.port}/login.html")
     print("  Demo Account   : demo@fintrix.app / fintrix123")
     try:
         server.serve_forever()

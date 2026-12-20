@@ -9,7 +9,6 @@ An interactive WebGL/Three.js AR expense-tracking & live stock-trading simulatio
 - **Floating 3D Sky Budget Map**: Mid-air holographic 5-category spending projection with floating labels, non-clipping savings ring, and a 30-day weekend-weighted cycle scrubber.
 - **2-Step Double-Confirmation Guard**: Any purchase crossing your allowance or category cap triggers a warning breakdown followed by a second confirmation with checkbox and 2-second cooldown.
 - **24h Impulse Cool-Off Hold & Periodic Bank Sync**: Full wishlist drawer plus configurable **1 hr / 3 hrs / 5 hrs / Manual** simulated bank feed refresh with countdown timer and pending vs. synced balance.
-- **FINTRIX Live Companion (`mobile.html`) + SSE Server (`server.py`)**: Three.js-powered mobile-first dashboard showing **all transactions** in one unified real-time stream (no mode filters), live ticking **Stocks & Fullscreen AR chart**, **Log**, **Bank**, and **Hold** tabs.
 
 ## Cloud Architecture (Vercel + Supabase)
 
@@ -17,7 +16,6 @@ FINTRIX runs **100% statically on Vercel** backed by **Supabase** (`Auth`, `Post
 
 - **Supabase Project:** `fintrix` (`ap-south-1` Mumbai) — configured in [supabase-config.js](file:///Users/pranav/Documents/IDT-FINTRIX/supabase-config.js) using only the public URL and publishable key.
 - **Desktop Login / Sign Up:** `/login.html` → redirects to `/index.html`
-- **Mobile Login / Sign Up:** `/mobile-login.html` → redirects to `/mobile.html`
 - **Deploy to Vercel:** Push to `PRM-fo/IDT-FINTRIX` and Vercel deploys automatically using [vercel.json](file:///Users/pranav/Documents/IDT-FINTRIX/vercel.json) (no build step required!).
 
 > **Tip for Demo Sign-Ups:** If you want new accounts to skip email confirmation during demos, toggle off **Confirm email** under *Supabase Dashboard → Authentication → Sign In / Providers → Email*.
@@ -26,7 +24,7 @@ FINTRIX runs **100% statically on Vercel** backed by **Supabase** (`Auth`, `Post
 ```bash
 python3 -m http.server 8000
 ```
-Open `http://127.0.0.1:8000/login.html` (or `/mobile-login.html`) — it connects straight to Supabase cloud from localhost too! *(The legacy `server.py` SQLite backend is kept in the repo only as an offline fallback.)*
+Open `http://127.0.0.1:8000/login.html` — it connects straight to Supabase cloud from localhost too! *(The legacy `server.py` SQLite backend is kept in the repo only as an offline fallback.)*
 
 ## Fintrix Android App Sync (Firebase Named Firestore)
 

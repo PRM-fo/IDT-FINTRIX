@@ -3,6 +3,10 @@
   "outputDirectory": ".",
   "cleanUrls": false,
   "trailingSlash": false,
+  "redirects": [
+    { "source": "/mobile.html", "destination": "/", "permanent": true },
+    { "source": "/mobile-login.html", "destination": "/", "permanent": true }
+  ],
   "headers": [
     {
       "source": "/(.*).html",

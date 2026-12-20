@@ -163,15 +163,7 @@
     try { global.localStorage.removeItem(STORAGE_KEY); } catch (_) {}
   }
 
-  function isMobileRoute() {
-    return global.location.pathname.includes('mobile');
-  }
-
   function redirectToLogin(nextPage) {
-    if (isMobileRoute() || (nextPage && nextPage.includes('mobile'))) {
-      global.location.href = './mobile-login.html';
-      return;
-    }
     const dest = nextPage || './index.html';
     global.location.href = `./login.html?next=${encodeURIComponent(dest)}`;
   }
@@ -284,7 +276,7 @@
     isLiveBackend = false;
     clearLocalCache();
     if (shouldRedirect) {
-      global.location.href = isMobileRoute() ? './mobile-login.html' : './login.html';
+      global.location.href = './login.html';
     }
   }
 
@@ -423,8 +415,7 @@
   function getSyncStatus() { return { live: isLiveBackend, clients: isLiveBackend ? 1 : 0 }; }
 
   async function fetchServerInfo() {
-    const mobileUrl = new URL('./mobile-login.html', global.location.href).href;
-    return { mobileUrl, desktopUrl: global.location.href, clients: 1 };
+    return { desktopUrl: global.location.href, clients: 1 };
   }
 
   function connectLiveSync(onStateReplace) {

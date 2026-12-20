@@ -9,7 +9,6 @@
   <!-- Three.js r128 -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <!-- QR Code Generator for Companion Device Pairing -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
   <!-- Google Fonts: Inter & JetBrains Mono -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -372,12 +371,6 @@
           <button id="open-wishlist-btn" class="flex items-center gap-1 bg-slate-900/85 hover:bg-slate-800 border border-amber-400/35 rounded-xl px-2 py-1.5 text-amber-300 transition cursor-pointer" title="Open 24h Cool-off Wishlist">
             <span class="text-xs">⏳</span>
             <span class="mono text-xs font-semibold" id="hud-wishlist-count">0</span>
-          </button>
-
-          <!-- Mobile Companion Site Link -->
-          <button id="open-mobile-modal-btn" class="flex items-center gap-1.5 bg-indigo-500/25 hover:bg-indigo-500/35 border border-indigo-400/50 rounded-xl px-2.5 py-1.5 text-white text-[11px] font-semibold transition cursor-pointer whitespace-nowrap" title="Open Real-Time Companion Site on Phone/Device">
-            <span id="live-sync-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-            <span>Live</span>
           </button>
 
           <!-- Signed-in Account / Logout -->
@@ -756,37 +749,6 @@
         <button id="submit-custom-expense" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-emerald-500 text-slate-950 font-bold text-xs mt-1 hover:opacity-95 transition cursor-pointer">
           Add to FINTRIX Wallet
         </button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Mobile Companion Site Modal -->
-  <div id="mobile-modal" class="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm hidden items-center justify-center p-4">
-    <div class="ar-glass rounded-2xl p-5 w-full max-w-sm text-center">
-      <div class="flex items-center justify-between mb-2">
-        <h3 class="text-sm font-bold text-white">📱 FINTRIX Live Companion</h3>
-        <button id="close-mobile-modal-btn" class="text-slate-400 hover:text-white text-xs px-2 py-0.5 rounded-lg bg-slate-800 cursor-pointer">✕</button>
-      </div>
-      <p class="text-xs text-slate-300 mb-3">
-        Open this site on a phone or second device to watch transactions stream live while you run the 3D simulation.
-      </p>
-      <div class="flex justify-center mb-3">
-        <div id="mobile-qr-box" class="bg-white p-2.5 rounded-xl shadow-lg inline-flex items-center justify-center min-w-[148px] min-h-[148px]"></div>
-      </div>
-      <div class="bg-slate-950/80 border border-slate-700 rounded-xl p-2.5 mb-2 text-left">
-        <div class="flex items-center justify-between mb-0.5">
-          <span class="text-[10px] text-slate-400 uppercase tracking-wider">Device URL (Same Wi-Fi)</span>
-          <span id="mobile-live-clients" class="text-[10px] mono text-emerald-400 font-semibold">● Live</span>
-        </div>
-        <div class="mono text-xs text-cyan-300 break-all" id="mobile-url-text">http://127.0.0.1:8000/mobile.html</div>
-      </div>
-      <div class="grid grid-cols-2 gap-2">
-        <button id="copy-mobile-url-btn" class="py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs cursor-pointer">
-          Copy Link
-        </button>
-        <a id="open-mobile-link" href="./mobile.html" target="_blank" class="py-2 rounded-xl bg-gradient-to-r from-indigo-500 to-cyan-500 text-white font-bold text-xs flex items-center justify-center">
-          Open Live Feed ↗
-        </a>
       </div>
     </div>
   </div>
@@ -3167,6 +3129,7 @@
       if (state.bank.nextSyncAt && Date.now() >= state.bank.nextSyncAt) {
         const res = AuraStore.performBankSync(state);
         refreshAllUI();
+        if (window.__fintrixSyncWalletBalance) window.__fintrixSyncWalletBalance();
         showToast(res.settledCount > 0 ? `Auto Bank Sync: ${res.settledCount} pending settled` : 'Auto Bank Sync: up to date');
       } else {
         updateBankUI();
@@ -3255,6 +3218,7 @@
     document.getElementById('sync-bank-now-btn').addEventListener('click', () => {
       const res = AuraStore.performBankSync(state);
       refreshAllUI();
+      if (window.__fintrixSyncWalletBalance) window.__fintrixSyncWalletBalance();
       showToast(res.settledCount > 0 ? `Bank synced: ${res.settledCount} pending settled` : 'Bank synced: all transactions up to date');
     });
 
@@ -3301,39 +3265,10 @@
       attemptPurchase({ name, amount, category, source: getActiveEnv() });
     });
 
-    const mobileModal = document.getElementById('mobile-modal');
-    let qrInstance = null;
-    document.getElementById('open-mobile-modal-btn').addEventListener('click', async () => {
-      let url = new URL('./mobile.html', window.location.href).href;
-      const info = await AuraStore.fetchServerInfo();
-      if (info && info.mobileUrl) {
-        url = info.mobileUrl;
-        document.getElementById('mobile-live-clients').textContent = `● ${info.clients} device${info.clients === 1 ? '' : 's'} live`;
-      } else {
-        document.getElementById('mobile-live-clients').textContent = '● Local mode';
-      }
-      document.getElementById('mobile-url-text').textContent = url;
-      const qrBox = document.getElementById('mobile-qr-box');
-      qrBox.innerHTML = '';
-      if (window.QRCode) {
-        qrInstance = new QRCode(qrBox, { text: url, width: 132, height: 132, colorDark: '#0f172a', colorLight: '#ffffff' });
-      } else {
-        qrBox.innerHTML = '<div class="text-xs text-slate-700 p-2">Scan unavailable offline — copy link below</div>';
-      }
-      mobileModal.classList.remove('hidden'); mobileModal.classList.add('flex');
-    });
-    document.getElementById('close-mobile-modal-btn').addEventListener('click', () => {
-      mobileModal.classList.add('hidden'); mobileModal.classList.remove('flex');
-    });
-    document.getElementById('copy-mobile-url-btn').addEventListener('click', () => {
-      const txt = document.getElementById('mobile-url-text').textContent;
-      if (navigator.clipboard) navigator.clipboard.writeText(txt).catch(() => {});
-      showToast('Mobile URL copied!');
-    });
-
     const resetBtnEl = document.getElementById('reset-sim-btn');
     if (resetBtnEl) resetBtnEl.addEventListener('click', () => {
       state = AuraStore.resetState();
+      if (window.__fintrixSyncWalletBalance) window.__fintrixSyncWalletBalance();
       document.getElementById('day-scrubber').value = 14;
       toggleHologram(false);
       switchEnvironment('mall');
@@ -3586,6 +3521,26 @@
         window.location.reload();
       });
 
+      let isWalletHydrated = false;
+      const syncWebWalletBalance = () => {
+        if (!isWalletHydrated || !window.FintrixFirebase || !window.FintrixFirebase.getCurrentUser()) return;
+        if (!window.FintrixFirebase.syncOpeningBalance || !state || !state.bank) return;
+        const pendingSpend = AuraStore.getPendingSpend(state);
+        const walletBalance = Math.max(0, Math.round(Number(state.bank.syncedAccountBalance || 0) - pendingSpend));
+        window.FintrixFirebase.syncOpeningBalance(walletBalance).then((res) => {
+          if (res && res.ok && !res.skipped) {
+            showToast(`Synced wallet balance (₹${res.amount.toLocaleString('en-IN')}) to Android`);
+          } else if (res && !res.ok) {
+            console.error('[FINTRIX Android Sync] Opening balance failed:', res.error);
+          }
+        });
+      };
+      window.__fintrixSyncWalletBalance = syncWebWalletBalance;
+      window.__fintrixMarkWalletHydrated = () => {
+        isWalletHydrated = true;
+        syncWebWalletBalance();
+      };
+
       const bindFirebase = () => {
         if (!window.FintrixFirebase) return;
         window.FintrixFirebase.subscribeSyncStatus(renderDiag);
@@ -3598,6 +3553,7 @@
               toastBanner.classList.add('opacity-0', '-translate-y-2');
               toastBanner.classList.remove('opacity-100', 'translate-y-0');
             }
+            syncWebWalletBalance();
           }
         });
         authBtn.onclick = async () => {
@@ -3642,6 +3598,7 @@
         document.getElementById('hud-user-name').textContent = authUser.displayName;
       }
       state = AuraStore.loadState();
+      if (window.__fintrixMarkWalletHydrated) window.__fintrixMarkWalletHydrated();
       switchEnvironment(state.environment || 'mall', false);
       refreshAllUI();
       animate();
@@ -3659,11 +3616,6 @@
         }
         document.getElementById('day-scrubber').value = state.currentDay || 14;
         refreshAllUI();
-        const st = AuraStore.getSyncStatus();
-        const dot = document.getElementById('live-sync-dot');
-        if (dot) dot.className = st.live ? 'w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse' : 'w-1.5 h-1.5 rounded-full bg-amber-400';
-        const cEl = document.getElementById('mobile-live-clients');
-        if (cEl && st.live) cEl.textContent = `● ${st.clients} device${st.clients === 1 ? '' : 's'} live`;
       });
     });
   </script>

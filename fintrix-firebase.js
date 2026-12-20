@@ -21,16 +21,21 @@ import {
   addDoc,
   collection,
   doc,
+  getDoc,
+  getDocs,
   getFirestore,
   limit,
   onSnapshot,
   orderBy,
   query,
   serverTimestamp,
-  setDoc
+  setDoc,
+  updateDoc,
+  where
 } from 'https://www.gstatic.com/firebasejs/11.1.0/firebase-firestore.js';
 
 const FINTRIX_APP_NAME = 'fintrix';
+const OPENING_BALANCE_DOC_ID = 'web-opening-balance';
 const MAX_MONETARY_AMOUNT = 10_000_000;
 const MAX_GOAL_AMOUNT = 100_000_000;
 const MIN_BALANCE = -10_000_000;
@@ -348,6 +353,142 @@ async function syncSimulatedPurchase(params) {
   });
 }
 
+/**
+ * Idempotently syncs the website wallet balance to Android via a single deterministic
+ * INCOME transaction (/users/{uid}/transactions/web-opening-balance).
+ *
+ * Adds back web-simulated expenses already persisted in Firestore (note === "Simulated on web")
+ * so Android's `sum(INCOME) - sum(EXPENSE)` matches the website wallet without double-counting.
+ * Uses setDoc only on initial creation (sets immutable createdAt) and updateDoc when amount changes.
+ */
+async function syncOpeningBalance(walletBalance) {
+  try {
+    if (!isConfigured()) {
+      const error = `Missing Firebase config: ${getMissingKeys().join(', ')}`;
+      return { ok: false, error };
+    }
+    const { auth, db } = ensureReady();
+    const user = auth.currentUser;
+    if (!user) {
+      return { ok: false, error: 'Signed out of Google. Sign in to sync wallet balance to Android.' };
+    }
+    const numericWallet = Number(walletBalance);
+    if (!Number.isFinite(numericWallet) || numericWallet < 0) {
+      throw new Error('Wallet balance must be a finite non-negative number.');
+    }
+
+    const txCol = collection(db, 'users', user.uid, 'transactions');
+    const expSnap = await getDocs(query(txCol, where('type', '==', 'EXPENSE')));
+    let syncedWebExpenses = 0;
+    expSnap.forEach((docSnap) => {
+      if (docSnap.id === OPENING_BALANCE_DOC_ID) return;
+      const d = docSnap.data();
+      if (d && d.note === 'Simulated on web') {
+        const amt = Number(d.amount || 0);
+        if (Number.isFinite(amt) && amt > 0) syncedWebExpenses += amt;
+      }
+    });
+
+    const openingAmount = Math.round(numericWallet + syncedWebExpenses);
+    if (openingAmount <= 0 || openingAmount > MAX_MONETARY_AMOUNT) {
+      return { ok: true, skipped: true, reason: 'amount_out_of_bounds', amount: openingAmount };
+    }
+
+    const docRef = doc(db, 'users', user.uid, 'transactions', OPENING_BALANCE_DOC_ID);
+    const existingSnap = await getDoc(docRef);
+    const noteText = 'Synced from FINTRIX web wallet';
+    const cfg = readConfig();
+
+    if (!existingSnap.exists()) {
+      const dateMillis = Math.min(Math.max(Math.trunc(Date.now()), MIN_DATE_MILLIS), MAX_DATE_MILLIS);
+      const payload = {
+        userId: user.uid,
+        title: 'FINTRIX Web Opening Balance',
+        amount: openingAmount,
+        type: 'INCOME',
+        category: 'OTHER_INCOME',
+        dateMillis,
+        note: noteText,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      };
+      assertAllowedKeys(
+        payload,
+        ['userId', 'title', 'amount', 'type', 'category', 'dateMillis', 'createdAt', 'updatedAt', 'note'],
+        'transaction'
+      );
+      await setDoc(docRef, payload);
+      emitStatus({
+        state: 'connected',
+        uid: user.uid,
+        email: user.email,
+        lastError: null,
+        lastSyncedDocId: OPENING_BALANCE_DOC_ID,
+        lastSyncedAt: Date.now()
+      });
+      return {
+        ok: true,
+        action: 'created',
+        documentId: OPENING_BALANCE_DOC_ID,
+        databaseId: cfg.databaseId,
+        uid: user.uid,
+        amount: openingAmount,
+        walletBalance: numericWallet,
+        syncedWebExpenses
+      };
+    }
+
+    const existing = existingSnap.data();
+    if (
+      Number(existing.amount) === openingAmount &&
+      existing.type === 'INCOME' &&
+      existing.category === 'OTHER_INCOME'
+    ) {
+      return {
+        ok: true,
+        action: 'unchanged',
+        skipped: true,
+        documentId: OPENING_BALANCE_DOC_ID,
+        databaseId: cfg.databaseId,
+        uid: user.uid,
+        amount: openingAmount,
+        walletBalance: numericWallet,
+        syncedWebExpenses
+      };
+    }
+
+    // Preserve immutable createdAt on updates (Firestore rule enforces createdAt == resource.data.createdAt).
+    await updateDoc(docRef, {
+      amount: openingAmount,
+      note: noteText,
+      updatedAt: serverTimestamp()
+    });
+    emitStatus({
+      state: 'connected',
+      uid: user.uid,
+      email: user.email,
+      lastError: null,
+      lastSyncedDocId: OPENING_BALANCE_DOC_ID,
+      lastSyncedAt: Date.now()
+    });
+    return {
+      ok: true,
+      action: 'updated',
+      documentId: OPENING_BALANCE_DOC_ID,
+      databaseId: cfg.databaseId,
+      uid: user.uid,
+      amount: openingAmount,
+      walletBalance: numericWallet,
+      syncedWebExpenses
+    };
+  } catch (err) {
+    const error = err instanceof Error ? err.message : 'Failed to sync opening balance.';
+    console.error('[FintrixFirebase] syncOpeningBalance failed:', err);
+    emitStatus({ state: 'error', lastError: error });
+    return { ok: false, error };
+  }
+}
+
 async function syncUserProfile(input) {
   try {
     const { auth, db } = ensureReady();
@@ -498,6 +639,7 @@ window.FintrixFirebase = {
   subscribeFintrixAuth,
   syncTransaction,
   syncSimulatedPurchase,
+  syncOpeningBalance,
   syncUserProfile,
   syncGoal,
   syncBudget,
