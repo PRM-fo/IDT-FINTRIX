@@ -70,7 +70,7 @@ export function getFintrixAuth(): Auth {
 export function getFintrixDb(): Firestore {
   if (!cachedDb) {
     assertFintrixConfig();
-    cachedDb = getFirestore(getFintrixApp(), FINTRIX_DATABASE_ID);
+    cachedDb = getFirestore(getFintrixApp(), process.env.NEXT_PUBLIC_FIREBASE_DATABASE_ID as string);
   }
   return cachedDb;
 }

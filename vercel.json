@@ -1,4 +1,6 @@
 {
+  "buildCommand": "node build-env.mjs",
+  "outputDirectory": ".",
   "cleanUrls": false,
   "trailingSlash": false,
   "headers": [

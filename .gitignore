@@ -1,4 +1,6 @@
-# Runtime database, demo state & local logs
+# Generated build-time env & local databases
+firebase-env.js
+.env.local
 fintrix.db
 fintrix.db-wal
 fintrix.db-shm
