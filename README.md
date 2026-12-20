@@ -11,23 +11,31 @@ An interactive WebGL/Three.js AR expense-tracking & live stock-trading simulatio
 - **24h Impulse Cool-Off Hold & Periodic Bank Sync**: Full wishlist drawer plus configurable **1 hr / 3 hrs / 5 hrs / Manual** simulated bank feed refresh with countdown timer and pending vs. synced balance.
 - **FINTRIX Live Companion (`mobile.html`) + SSE Server (`server.py`)**: Three.js-powered mobile-first dashboard showing **all transactions** in one unified real-time stream (no mode filters), live ticking **Stocks & Fullscreen AR chart**, **Log**, **Bank**, and **Hold** tabs.
 
-## Quick Start (Local Server + SQLite Auth DB)
+## Cloud Architecture (Vercel + Supabase)
 
+FINTRIX runs **100% statically on Vercel** backed by **Supabase** (`Auth`, `PostgreSQL` with Row-Level Security, and `Realtime`), so logging into the same account on any device anywhere in the world mirrors your expenses, holds, bank sync, holdings, and trades live with zero separate backend server needed.
+
+- **Supabase Project:** `fintrix` (`ap-south-1` Mumbai) — configured in [supabase-config.js](file:///Users/pranav/Documents/IDT-FINTRIX/supabase-config.js) using only the public URL and publishable key.
+- **Desktop Login / Sign Up:** `/login.html` → redirects to `/index.html`
+- **Mobile Login / Sign Up:** `/mobile-login.html` → redirects to `/mobile.html`
+- **Deploy to Vercel:** Push to `PRM-fo/IDT-FINTRIX` and Vercel deploys automatically using [vercel.json](file:///Users/pranav/Documents/IDT-FINTRIX/vercel.json) (no build step required!).
+
+> **Tip for Demo Sign-Ups:** If you want new accounts to skip email confirmation during demos, toggle off **Confirm email** under *Supabase Dashboard → Authentication → Sign In / Providers → Email*.
+
+### Optional Local Preview
 ```bash
-python3 server.py --host 0.0.0.0 --port 8000
+python3 -m http.server 8000
 ```
+Open `http://127.0.0.1:8000/login.html` (or `/mobile-login.html`) — it connects straight to Supabase cloud from localhost too! *(The legacy `server.py` SQLite backend is kept in the repo only as an offline fallback.)*
 
-- **Desktop Login / Sign Up:** `http://127.0.0.1:8000/login.html`
-- **Mobile Login / Sign Up:** `http://127.0.0.1:8000/mobile-login.html`
-- **3D AR Simulation:** `http://127.0.0.1:8000/` (redirects to desktop login if signed out)
-- **Live Companion Tracker:** `http://127.0.0.1:8000/mobile.html` (redirects to mobile login if signed out)
-- **Demo Account:** `demo@fintrix.app` / `fintrix123` (or create your own account — each user has isolated wallet, transactions, holds, bank sync, holdings, and trades stored in `fintrix.db`)
+## Fintrix Android App Sync (Firebase Named Firestore)
 
-## Sync Across ANY Network (Not Just Same Wi-Fi)
+Implemented directly in pure browser JS ([firebase-config.js](file:///Users/pranav/Documents/IDT-FINTRIX/firebase-config.js) + [fintrix-firebase.js](file:///Users/pranav/Documents/IDT-FINTRIX/fintrix-firebase.js)) — original TypeScript reference modules are also kept in `lib/firebaseClient.ts` and `lib/fintrixSync.ts` alongside `.env.local.example`.
 
-`server.py` uses a real persistent SQLite database (`fintrix.db`) and per-user session tokens (cookie + Bearer token). Once hosted online, **any phone or laptop on any network** that signs into the same FINTRIX account automatically pulls and streams live updates in real time:
-
-- **Option A — Deploy to Render / Railway / Fly.io:** Push this repo to GitHub and deploy using the included `render.yaml` or `Procfile` (`python3 server.py --host 0.0.0.0 --port $PORT`).
-- **Option B — Instant HTTPS Tunnel from Your Laptop:** Run `cloudflared tunnel --url http://127.0.0.1:8000` (or `ngrok http 8000`) and open the generated HTTPS link on your phone over cellular/any Wi-Fi.
-
-> **Note:** For production cloud deployments at scale, swap `sqlite3` for Postgres (e.g., Supabase/Neon) with persistent storage, and wire authorized bank/broker APIs in `server.py`.
+- **Project ID:** `gen-lang-client-0603982153`
+- **Named Firestore Database ID:** `ai-studio-android-fintrix-d3521cd2-0c31-47db-82fc-7c0541eb3282`
+- **Collection:** `/users/{uid}/transactions` (strictly matches Android `@DocumentId` schema: no `id` field, omits empty `note`, uses `serverTimestamp()`, normalizes categories to exact Android enums).
+- **One-Time Setup:**
+  1. In Firebase Console (`gen-lang-client-0603982153`) → **Project Settings → Your apps → Web (`</>`)**, copy `apiKey`, `messagingSenderId`, and `appId`.
+  2. Under **Authentication → Settings → Authorized domains**, add `fin-trix.vercel.app` and `localhost`.
+  3. Paste `apiKey` / `appId` into `firebase-config.js` (or right inside the **Android App Sync** card in the app's **Bank** panel), then click **Sign in with Google to Sync Android** using the same Google account as the Android app.

@@ -58,7 +58,7 @@
         F
       </div>
       <h1 class="text-2xl font-extrabold tracking-wider text-white">FINTRIX</h1>
-      <p class="text-xs text-cyan-200/80 mt-1">Sign in once — wallet, stocks &amp; AR sync across every device via SQLite cloud DB</p>
+      <p class="text-xs text-cyan-200/80 mt-1">Sign in once — wallet, stocks &amp; AR sync across every device via Supabase Cloud</p>
     </div>
 
     <div class="glass-card rounded-3xl p-5 sm:p-6">
@@ -107,12 +107,9 @@
         <div class="flex-1 h-px bg-slate-800"></div>
       </div>
 
-      <!-- 1-Click Demo Account -->
-      <button id="demo-login-btn" type="button" class="w-full py-2.5 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-semibold flex items-center justify-center gap-2 transition cursor-pointer">
-        <span>⚡ Continue with Demo Account</span>
-      </button>
-      <div class="text-center text-[10px] text-slate-400 mt-2 mono">
-        demo@fintrix.app • fintrix123
+      <!-- Quick Demo Credentials Hint -->
+      <div class="text-center text-[11px] text-slate-400">
+        First time here? Switch to <button type="button" onclick="setMode('signup')" class="text-cyan-300 font-semibold underline cursor-pointer">Create Account</button> to get your own private cloud wallet &amp; portfolio.
       </div>
     </div>
 
@@ -123,6 +120,9 @@
     </div>
   </main>
 
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.min.js"></script>
+  <script src="./supabase-config.js"></script>
+  <script src="./aura-store.js"></script>
   <script>
     // Animated Three.js Financial Mesh Background
     (function initBg() {
@@ -238,28 +238,28 @@
       errBox.classList.remove('hidden');
     }
 
-    async function doAuth(endpoint, payload) {
+    async function doAuth(isSignup, email, password, displayName) {
       errBox.classList.add('hidden');
+      errBox.className = 'hidden mb-3 px-3 py-2 rounded-xl bg-rose-950/70 border border-rose-500/45 text-rose-200 text-xs';
       submitBtn.disabled = true;
       const oldText = submitBtn.textContent;
-      submitBtn.textContent = 'Connecting…';
+      submitBtn.textContent = isSignup ? 'Creating account…' : 'Signing in…';
       try {
-        const res = await fetch(endpoint, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          credentials: 'same-origin',
-          body: JSON.stringify(payload)
-        });
-        const data = await res.json();
-        if (!res.ok) {
-          showError(data.error || 'Authentication failed.');
+        const res = isSignup
+          ? await AuraStore.signUp(email, password, displayName)
+          : await AuraStore.signIn(email, password);
+        if (res.error) {
+          showError(res.error);
           return;
         }
-        if (data.token) localStorage.setItem('fintrix_token', data.token);
-        if (data.state) localStorage.setItem('fintrix_state_v3', JSON.stringify(data.state));
+        if (res.needsEmailConfirm) {
+          errBox.className = 'mb-3 px-3 py-2 rounded-xl bg-emerald-950/75 border border-emerald-500/45 text-emerald-200 text-xs';
+          errBox.textContent = 'Account created! Check your email to confirm, then sign in.';
+          return;
+        }
         window.location.href = nextUrl;
-      } catch (_) {
-        showError('Unable to reach server. Make sure server.py is running.');
+      } catch (err) {
+        showError((err && err.message) || 'Authentication failed.');
       } finally {
         submitBtn.disabled = false;
         submitBtn.textContent = oldText;
@@ -272,23 +272,19 @@
       const password = document.getElementById('auth-password').value;
       if (mode === 'signup') {
         const displayName = document.getElementById('auth-name').value.trim();
-        doAuth('/api/auth/register', { email, displayName, password });
+        doAuth(true, email, password, displayName);
       } else {
-        doAuth('/api/auth/login', { email, password });
+        doAuth(false, email, password);
       }
     });
 
-    document.getElementById('demo-login-btn').addEventListener('click', () => {
-      doAuth('/api/auth/login', { email: 'demo@fintrix.app', password: 'fintrix123' });
-    });
-
-    // If already authenticated, auto-redirect
-    fetch('/api/auth/me', {
-      credentials: 'same-origin',
-      headers: localStorage.getItem('fintrix_token') ? { Authorization: `Bearer ${localStorage.getItem('fintrix_token')}` } : {}
-    }).then((r) => {
-      if (r.ok) window.location.href = nextUrl;
-    }).catch(() => {});
+    // If already authenticated via Supabase, auto-redirect
+    if (window.supabase && window.FINTRIX_SUPABASE) {
+      const checkClient = window.supabase.createClient(window.FINTRIX_SUPABASE.url, window.FINTRIX_SUPABASE.publishableKey);
+      checkClient.auth.getSession().then(({ data }) => {
+        if (data && data.session) window.location.href = nextUrl;
+      }).catch(() => {});
+    }
   </script>
 </body>
 </html>

@@ -1,15 +1,12 @@
 /**
- * FINTRIX — Shared State, Category Caps, Stocks Portfolio & Periodic Bank Sync Engine
- * Shared by both index.html (3D WebGL AR HUD) and mobile.html (Mobile Companion).
- *
- * NOTE: Bank feed and stock ticker are simulated for demo purposes. To connect real
- * data in production, wire server.py to authorized APIs (Account Aggregator / Setu /
- * Plaid for banking; broker WebSocket / exchange feed for equities).
+ * FINTRIX — Shared State, Category Caps, Stocks Portfolio & Supabase Realtime Store
+ * Runs 100% natively in the browser (ideal for Vercel static hosting) backed by
+ * Supabase Auth + PostgreSQL (with strict RLS) + Supabase Realtime.
  */
 (function (global) {
   'use strict';
 
-  const STORAGE_KEY = 'fintrix_state_v3';
+  const STORAGE_KEY = 'fintrix_state_v4';
 
   const ENVIRONMENTS = {
     mall: {
@@ -44,18 +41,46 @@
     Transport: 'Transport'
   };
 
-  const SIMULATED_BANK_EVENTS = [
-    { name: 'Swiggy Instamart Auto-Debit', amount: 345, category: 'Groceries', mode: 'bank' },
-    { name: 'Namma Metro Smart Card', amount: 150, category: 'Transport', mode: 'bank' },
-    { name: 'Spotify Premium (UPI)', amount: 119, category: 'Electronics', mode: 'bank' },
-    { name: 'Third Wave Coffee UPI', amount: 260, category: 'Dining & Cafes', mode: 'bank' },
-    { name: 'Rapido Auto — Indiranagar', amount: 95, category: 'Transport', mode: 'bank' },
-    { name: 'Zara Online Refund', amount: -850, category: 'Style & Apparel', mode: 'bank' }
+  const DEFAULT_HOLDINGS = [
+    ['RELIANCE', 'Reliance Industries', 'NSE', 2945.5, 12, 2870.0, 0.0065],
+    ['TCS', 'Tata Consultancy', 'NSE', 4118.2, 6, 3985.0, 0.006],
+    ['INFY', 'Infosys Ltd', 'NSE', 1842.75, 18, 1790.0, 0.0075],
+    ['HDFCBANK', 'HDFC Bank', 'NSE', 1712.4, 20, 1680.0, 0.0055],
+    ['TATAMOTORS', 'Tata Motors', 'NSE', 948.6, 25, 962.0, 0.0095],
+    ['ZOMATO', 'Zomato Ltd', 'NSE', 268.3, 80, 241.0, 0.012]
   ];
+
+  // --- Supabase Client Bootstrap ---
+  let sb = null;
+  let currentUser = null;
+  let realtimeChannel = null;
+  let stockTickTimer = null;
+  let isLiveBackend = false;
+  let reloadDebounce = null;
+  let currentStateCache = null;
+
+  function getClient() {
+    if (sb) return sb;
+    const cfg = global.FINTRIX_SUPABASE;
+    if (global.supabase && cfg && cfg.url && cfg.publishableKey) {
+      sb = global.supabase.createClient(cfg.url, cfg.publishableKey, {
+        auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
+      });
+    }
+    return sb;
+  }
+
+  function uid() {
+    return currentUser ? currentUser.id : null;
+  }
+
+  function randId(prefix) {
+    return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  }
 
   function makeSeedHistory(base, vol, count) {
     const arr = [];
-    let p = base;
+    let p = Number(base) || 1000;
     for (let i = 0; i < count; i++) {
       p = Math.max(10, Number((p * (1 + (Math.random() - 0.5) * 2 * vol)).toFixed(2)));
       arr.push(p);
@@ -64,19 +89,11 @@
   }
 
   function makeInitialStocks() {
-    const seeds = [
-      ['RELIANCE', 'Reliance Industries', 'NSE', 2945.5, 12, 2870.0, 0.0065],
-      ['TCS', 'Tata Consultancy', 'NSE', 4118.2, 6, 3985.0, 0.006],
-      ['INFY', 'Infosys Ltd', 'NSE', 1842.75, 18, 1790.0, 0.0075],
-      ['HDFCBANK', 'HDFC Bank', 'NSE', 1712.4, 20, 1680.0, 0.0055],
-      ['TATAMOTORS', 'Tata Motors', 'NSE', 948.6, 25, 962.0, 0.0095],
-      ['ZOMATO', 'Zomato Ltd', 'NSE', 268.3, 80, 241.0, 0.012]
-    ];
-    return seeds.map(([symbol, name, exchange, price, shares, avgBuy, volatility]) => {
-      const history = makeSeedHistory(price, volatility, 36);
+    return DEFAULT_HOLDINGS.map(([symbol, name, exchange, price, shares, avgBuy, volatility]) => {
+      const history = makeSeedHistory(price, volatility, 40);
       const cur = history[history.length - 1];
       return {
-        symbol, name, exchange, price: cur, openPrice: cur,
+        symbol, name, exchange, price: cur, openPrice: price,
         prevPrice: history[history.length - 2] || cur, shares, avgBuy, volatility, history
       };
     });
@@ -86,6 +103,9 @@
     const now = Date.now();
     const intervalHours = 3;
     return {
+      user: currentUser
+        ? { id: currentUser.id, email: currentUser.email, displayName: (currentUser.user_metadata && currentUser.user_metadata.display_name) || currentUser.email.split('@')[0] }
+        : null,
       environment: 'mall',
       mallAllowance: 20000,
       monthlyIncome: 65000,
@@ -93,120 +113,54 @@
       currentDay: 14,
       wishlist: [],
       stocks: makeInitialStocks(),
-      trades: [
-        { id: 'tr-seed-1', symbol: 'RELIANCE', side: 'BUY', shares: 2, price: 2912.4, total: 5824.8, time: '11:05 AM', timestamp: now - 140 * 60 * 1000 },
-        { id: 'tr-seed-2', symbol: 'ZOMATO', side: 'BUY', shares: 30, price: 259.8, total: 7794.0, time: '10:30 AM', timestamp: now - 175 * 60 * 1000 },
-        { id: 'tr-seed-3', symbol: 'TATAMOTORS', side: 'SELL', shares: 5, price: 954.1, total: 4770.5, time: '09:42 AM', timestamp: now - 220 * 60 * 1000 }
-      ],
-      transactions: [
-        {
-          id: 'tx-seed-1',
-          name: 'Nature’s Basket Gourmet',
-          amount: 4810,
-          category: 'Groceries',
-          time: '12:50 PM',
-          timestamp: now - 35 * 60 * 1000,
-          source: 'mall',
-          syncStatus: 'synced'
-        },
-        {
-          id: 'tx-seed-2',
-          name: 'Uniqlo Supima Tee',
-          amount: 1990,
-          category: 'Style & Apparel',
-          time: '12:15 PM',
-          timestamp: now - 70 * 60 * 1000,
-          source: 'mall',
-          syncStatus: 'synced'
-        },
-        {
-          id: 'tx-seed-3',
-          name: 'Uber Premier — Mall',
-          amount: 420,
-          category: 'Transport',
-          time: '11:45 AM',
-          timestamp: now - 100 * 60 * 1000,
-          source: 'mall',
-          syncStatus: 'synced'
-        },
-        {
-          id: 'tx-seed-4',
-          name: 'Blue Tokai Cortado',
-          amount: 280,
-          category: 'Dining & Cafes',
-          time: '11:10 AM',
-          timestamp: now - 135 * 60 * 1000,
-          source: 'mall',
-          syncStatus: 'synced'
-        }
-      ],
+      trades: [],
+      transactions: [],
       bank: {
-        bankName: 'HDFC Bank (Simulated Feed)',
+        bankName: 'HDFC Bank (Linked Account)',
         accountMask: '•••• 4821',
         connected: true,
         intervalHours,
         lastSyncedAt: now - 42 * 60 * 1000,
         nextSyncAt: now + (intervalHours * 3600 - 42 * 60) * 1000,
         syncedAccountBalance: 48250,
-        syncCount: 4,
+        syncCount: 0,
         eventCursor: 0
       },
-      // Historical baseline spending before today's session (for 30-day chart)
       baselineCategoryTotals: {
-        Apparel: 2210,
-        Tech: 6800,
-        Dining: 3020,
-        Groceries: 290,
-        Transport: 1980
+        Apparel: 2210, Tech: 6800, Dining: 3020, Groceries: 290, Transport: 1980
       }
     };
   }
 
   function loadState() {
+    if (currentStateCache) return currentStateCache;
     try {
       const raw = global.localStorage.getItem(STORAGE_KEY);
-      if (!raw) return createInitialState();
-      const parsed = JSON.parse(raw);
-      if (!parsed || !parsed.bank || !Array.isArray(parsed.transactions)) {
-        return createInitialState();
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.bank && Array.isArray(parsed.transactions)) {
+          if (!Array.isArray(parsed.stocks) || !parsed.stocks.length) parsed.stocks = makeInitialStocks();
+          if (!Array.isArray(parsed.trades)) parsed.trades = [];
+          currentStateCache = parsed;
+          return parsed;
+        }
       }
-      if (!Array.isArray(parsed.stocks) || !parsed.stocks.length) {
-        parsed.stocks = makeInitialStocks();
-      }
-      if (!Array.isArray(parsed.trades)) parsed.trades = [];
-      return parsed;
-    } catch (_) {
-      return createInitialState();
-    }
+    } catch (_) {}
+    const fresh = createInitialState();
+    currentStateCache = fresh;
+    return fresh;
   }
 
   function saveState(state) {
+    currentStateCache = state;
     try {
       global.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch (_) {
-      // Ignore storage quota errors
-    }
-  }
-
-  const TOKEN_KEY = 'fintrix_token';
-  const listeners = new Set();
-  let sseSource = null;
-  let connectedClients = 1;
-  let isLiveBackend = false;
-
-  function getToken() {
-    try {
-      return global.localStorage.getItem(TOKEN_KEY) || '';
-    } catch (_) {
-      return '';
-    }
-  }
-
-  function clearSession() {
-    try {
-      global.localStorage.removeItem(TOKEN_KEY);
-      global.localStorage.removeItem(STORAGE_KEY);
     } catch (_) {}
+  }
+
+  function clearLocalCache() {
+    currentStateCache = null;
+    try { global.localStorage.removeItem(STORAGE_KEY); } catch (_) {}
   }
 
   function isMobileRoute() {
@@ -222,168 +176,283 @@
     global.location.href = `./login.html?next=${encodeURIComponent(dest)}`;
   }
 
-  async function ensureAuth(nextPage) {
-    if (!global.fetch || global.location.protocol === 'file:') return null;
-    try {
-      const tok = getToken();
-      const res = await fetch('/api/auth/me', {
-        credentials: 'same-origin',
-        cache: 'no-store',
-        headers: tok ? { Authorization: `Bearer ${tok}` } : {}
-      });
-      if (res.status === 401) {
-        clearSession();
-        redirectToLogin(nextPage);
-        return false;
-      }
-      if (!res.ok) return null;
-      const data = await res.json();
-      return data.user || null;
-    } catch (_) {
-      return null;
+  // --- Supabase Auth API ---
+  async function signIn(email, password) {
+    const client = getClient();
+    if (!client) return { error: 'Supabase client not loaded.' };
+    const { data, error } = await client.auth.signInWithPassword({ email, password });
+    if (error) return { error: error.message };
+    currentUser = data.user;
+    await fetchAndHydrateState(true);
+    return { user: formatUser(data.user), state: loadState() };
+  }
+
+  async function signUp(email, password, displayName) {
+    const client = getClient();
+    if (!client) return { error: 'Supabase client not loaded.' };
+    const { data, error } = await client.auth.signUp({
+      email,
+      password,
+      options: { data: { display_name: displayName || email.split('@')[0] } }
+    });
+    if (error) return { error: error.message };
+    if (data.session && data.user) {
+      currentUser = data.user;
+      await seedStarterDataForUser(data.user);
+      await fetchAndHydrateState(true);
+      return { user: formatUser(data.user), state: loadState(), needsEmailConfirm: false };
     }
+    return { user: data.user ? formatUser(data.user) : null, needsEmailConfirm: true };
+  }
+
+  function formatUser(u) {
+    if (!u) return null;
+    return {
+      id: u.id,
+      email: u.email,
+      displayName: (u.user_metadata && u.user_metadata.display_name) || (u.email ? u.email.split('@')[0] : 'Investor')
+    };
+  }
+
+  async function ensureAuth(nextPage) {
+    const client = getClient();
+    if (!client) return null;
+    const { data, error } = await client.auth.getSession();
+    if (error || !data || !data.session || !data.session.user) {
+      clearLocalCache();
+      redirectToLogin(nextPage);
+      return false;
+    }
+    currentUser = data.session.user;
+    await fetchAndHydrateState(true);
+    isLiveBackend = true;
+    return formatUser(currentUser);
   }
 
   async function logout() {
-    try {
-      const tok = getToken();
-      await fetch('/api/auth/logout', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: tok ? { Authorization: `Bearer ${tok}` } : {}
-      });
-    } catch (_) {}
-    if (sseSource) {
-      try { sseSource.close(); } catch (_) {}
+    const client = getClient();
+    if (realtimeChannel && client) {
+      try { await client.removeChannel(realtimeChannel); } catch (_) {}
+      realtimeChannel = null;
     }
-    clearSession();
+    if (stockTickTimer) {
+      clearInterval(stockTickTimer);
+      stockTickTimer = null;
+    }
+    if (client) {
+      try { await client.auth.signOut(); } catch (_) {}
+    }
+    currentUser = null;
+    isLiveBackend = false;
+    clearLocalCache();
     global.location.href = isMobileRoute() ? './mobile-login.html' : './login.html';
   }
 
-  function notifyListeners(event) {
-    listeners.forEach((cb) => {
-      try {
-        cb(event);
-      } catch (_) {
-        // Ignore subscriber error
-      }
-    });
+  // --- First-Login Starter Data Seed (Strict RLS — runs as the signed-in user) ---
+  async function seedStarterDataForUser(user) {
+    const client = getClient();
+    if (!client || !user) return;
+    const now = Date.now();
+    const displayName = (user.user_metadata && user.user_metadata.display_name) || (user.email ? user.email.split('@')[0] : 'Investor');
+
+    await client.from('user_settings').upsert({
+      user_id: user.id,
+      display_name: displayName,
+      environment: 'mall',
+      mall_allowance: 20000,
+      monthly_income: 65000,
+      savings_goal: 25000,
+      current_day: 14,
+      bank_name: 'HDFC Bank (Linked Account)',
+      account_mask: '•••• 4821',
+      interval_hours: 3,
+      last_synced_at: now - 42 * 60 * 1000,
+      next_sync_at: now + (3 * 3600 - 42 * 60) * 1000,
+      synced_account_balance: 48250,
+      sync_count: 1,
+      baseline_json: { Apparel: 2210, Tech: 6800, Dining: 3020, Groceries: 290, Transport: 1980 }
+    }, { onConflict: 'user_id' });
+
+    const seedTx = [
+      { id: `${user.id}-tx-1`, user_id: user.id, name: 'Nature’s Basket Gourmet', amount: 4810, category: 'Groceries', time_label: '12:50 PM', timestamp_ms: now - 35 * 60000, source: 'mall', sync_status: 'synced' },
+      { id: `${user.id}-tx-2`, user_id: user.id, name: 'Uniqlo Supima Tee', amount: 1990, category: 'Style & Apparel', time_label: '12:15 PM', timestamp_ms: now - 70 * 60000, source: 'mall', sync_status: 'synced' },
+      { id: `${user.id}-tx-3`, user_id: user.id, name: 'Uber Premier — Mall', amount: 420, category: 'Transport', time_label: '11:45 AM', timestamp_ms: now - 100 * 60000, source: 'mall', sync_status: 'synced' },
+      { id: `${user.id}-tx-4`, user_id: user.id, name: 'Blue Tokai Cortado', amount: 280, category: 'Dining & Cafes', time_label: '11:10 AM', timestamp_ms: now - 135 * 60000, source: 'mall', sync_status: 'synced' }
+    ];
+    await client.from('transactions').upsert(seedTx, { onConflict: 'id' });
+
+    const seedHoldings = DEFAULT_HOLDINGS.map(([symbol, , , , shares, avg_buy]) => ({
+      user_id: user.id, symbol, shares, avg_buy
+    }));
+    await client.from('holdings').upsert(seedHoldings, { onConflict: 'user_id,symbol' });
+
+    const seedTrades = [
+      { id: `${user.id}-tr-1`, user_id: user.id, symbol: 'RELIANCE', side: 'BUY', shares: 2, price: 2912.4, total: 5824.8, time_label: '11:05 AM', timestamp_ms: now - 140 * 60000 },
+      { id: `${user.id}-tr-2`, user_id: user.id, symbol: 'ZOMATO', side: 'BUY', shares: 30, price: 259.8, total: 7794.0, time_label: '10:30 AM', timestamp_ms: now - 175 * 60000 },
+      { id: `${user.id}-tr-3`, user_id: user.id, symbol: 'TATAMOTORS', side: 'SELL', shares: 5, price: 954.1, total: 4770.5, time_label: '09:42 AM', timestamp_ms: now - 220 * 60000 }
+    ];
+    await client.from('trades').upsert(seedTrades, { onConflict: 'id' });
   }
 
-  function onUpdate(cb) {
-    listeners.add(cb);
-    return () => listeners.delete(cb);
-  }
+  // --- Hydrate Canonical State from Supabase Postgres ---
+  async function fetchAndHydrateState(seedIfMissing = false) {
+    const client = getClient();
+    const userId = uid();
+    if (!client || !userId) return loadState();
 
-  function getSyncStatus() {
-    return { live: isLiveBackend, clients: connectedClients };
-  }
+    const [stRes, txRes, wlRes, trRes, stockRes, holdRes] = await Promise.all([
+      client.from('user_settings').select('*').eq('user_id', userId).maybeSingle(),
+      client.from('transactions').select('*').eq('user_id', userId).order('timestamp_ms', { ascending: false }).limit(120),
+      client.from('wishlist').select('*').eq('user_id', userId).order('added_at', { ascending: false }),
+      client.from('trades').select('*').eq('user_id', userId).order('timestamp_ms', { ascending: false }).limit(60),
+      client.from('stocks').select('*').order('symbol', { ascending: true }),
+      client.from('holdings').select('*').eq('user_id', userId)
+    ]);
 
-  async function postApi(path, payload) {
-    if (!global.fetch || global.location.protocol === 'file:') return null;
-    try {
-      const tok = getToken();
-      const headers = { 'Content-Type': 'application/json' };
-      if (tok) headers.Authorization = `Bearer ${tok}`;
-      const res = await fetch(path, {
-        method: 'POST',
-        headers,
-        credentials: 'same-origin',
-        body: JSON.stringify(payload || {})
-      });
-      if (res.status === 401) {
-        clearSession();
-        redirectToLogin();
-        return null;
-      }
-      if (!res.ok) return null;
-      const data = await res.json();
-      if (data && data.state) {
-        saveState(data.state);
-      }
-      isLiveBackend = true;
-      return data;
-    } catch (_) {
-      return null;
+    if (!stRes.data && seedIfMissing) {
+      await seedStarterDataForUser(currentUser);
+      return fetchAndHydrateState(false);
     }
+
+    const prevStocks = (currentStateCache && currentStateCache.stocks) || [];
+    const holdMap = new Map((holdRes.data || []).map((h) => [h.symbol, h]));
+    const stocks = (stockRes.data || []).map((s) => {
+      const prev = prevStocks.find((p) => p.symbol === s.symbol);
+      const hold = holdMap.get(s.symbol);
+      const price = prev ? prev.price : Number(s.price);
+      const history = prev && Array.isArray(prev.history) && prev.history.length > 5
+        ? prev.history
+        : makeSeedHistory(Number(s.price), Number(s.volatility || 0.007), 40);
+      return {
+        symbol: s.symbol,
+        name: s.name,
+        exchange: s.exchange,
+        price,
+        openPrice: Number(s.open_price),
+        prevPrice: prev ? prev.prevPrice : price,
+        volatility: Number(s.volatility || 0.007),
+        shares: hold ? Number(hold.shares) : 0,
+        avgBuy: hold ? Number(hold.avg_buy) : Number(s.price),
+        history
+      };
+    });
+
+    const settings = stRes.data || {};
+    const state = {
+      user: formatUser(currentUser),
+      environment: settings.environment || 'mall',
+      mallAllowance: Number(settings.mall_allowance ?? 20000),
+      monthlyIncome: Number(settings.monthly_income ?? 65000),
+      savingsGoal: Number(settings.savings_goal ?? 25000),
+      currentDay: Number(settings.current_day ?? 14),
+      baselineCategoryTotals: settings.baseline_json || { Apparel: 2210, Tech: 6800, Dining: 3020, Groceries: 290, Transport: 1980 },
+      bank: {
+        bankName: settings.bank_name || 'HDFC Bank (Linked Account)',
+        accountMask: settings.account_mask || '•••• 4821',
+        connected: true,
+        intervalHours: Number(settings.interval_hours ?? 3),
+        lastSyncedAt: Number(settings.last_synced_at ?? Date.now()),
+        nextSyncAt: settings.next_sync_at ? Number(settings.next_sync_at) : null,
+        syncedAccountBalance: Number(settings.synced_account_balance ?? 48250),
+        syncCount: Number(settings.sync_count ?? 0),
+        eventCursor: 0
+      },
+      transactions: (txRes.data || []).map((r) => ({
+        id: r.id, name: r.name, amount: Number(r.amount), category: r.category,
+        time: r.time_label, timestamp: Number(r.timestamp_ms), source: r.source, syncStatus: r.sync_status
+      })),
+      wishlist: (wlRes.data || []).map((r) => ({
+        id: r.id, title: r.title, price: Number(r.price), category: r.category,
+        source: r.source, addedAt: Number(r.added_at), expiresAt: Number(r.expires_at)
+      })),
+      trades: (trRes.data || []).map((r) => ({
+        id: r.id, symbol: r.symbol, side: r.side, shares: Number(r.shares),
+        price: Number(r.price), total: Number(r.total), time: r.time_label, timestamp: Number(r.timestamp_ms)
+      })),
+      stocks: stocks.length ? stocks : makeInitialStocks()
+    };
+
+    saveState(state);
+    isLiveBackend = true;
+    return state;
   }
+
+  // --- Supabase Realtime Subscription + Smooth 2s Stock Ticker ---
+  const listeners = new Set();
+  function onUpdate(cb) { listeners.add(cb); return () => listeners.delete(cb); }
+  function getSyncStatus() { return { live: isLiveBackend, clients: isLiveBackend ? 1 : 0 }; }
 
   async function fetchServerInfo() {
-    if (!global.fetch || global.location.protocol === 'file:') return null;
-    try {
-      const tok = getToken();
-      const res = await fetch('/api/info', {
-        cache: 'no-store',
-        credentials: 'same-origin',
-        headers: tok ? { Authorization: `Bearer ${tok}` } : {}
-      });
-      if (!res.ok) return null;
-      return await res.json();
-    } catch (_) {
-      return null;
-    }
+    const mobileUrl = new URL('./mobile-login.html', global.location.href).href;
+    return { mobileUrl, desktopUrl: global.location.href, clients: 1 };
   }
 
   function connectLiveSync(onStateReplace) {
-    if (!global.EventSource || global.location.protocol === 'file:') return;
-    if (sseSource) {
-      try { sseSource.close(); } catch (_) {}
+    const client = getClient();
+    const userId = uid();
+    if (!client || !userId) return;
+
+    if (realtimeChannel) {
+      try { client.removeChannel(realtimeChannel); } catch (_) {}
     }
-    try {
-      const tok = getToken();
-      const url = tok ? `/api/events?token=${encodeURIComponent(tok)}` : '/api/events';
-      sseSource = new EventSource(url, { withCredentials: true });
-      sseSource.onopen = () => {
-        isLiveBackend = true;
-        notifyListeners({ type: 'connection', live: true, clients: connectedClients });
-      };
-      sseSource.onmessage = (evt) => {
-        try {
-          const data = JSON.parse(evt.data);
-          isLiveBackend = true;
-          if (typeof data.clients === 'number') connectedClients = data.clients;
-          if (data.state) {
-            saveState(data.state);
-            if (typeof onStateReplace === 'function') onStateReplace(data.state, data.type, data.meta);
-          }
-          notifyListeners({
-            type: data.type || 'state',
-            state: data.state,
-            meta: data.meta,
-            clients: connectedClients,
-            live: true
-          });
-        } catch (_) {
-          // Ignore malformed event
-        }
-      };
-      sseSource.onerror = () => {
-        isLiveBackend = false;
-        notifyListeners({ type: 'connection', live: false, clients: connectedClients });
-      };
-    } catch (_) {
-      isLiveBackend = false;
-    }
+
+    const triggerReload = (evtType) => {
+      clearTimeout(reloadDebounce);
+      reloadDebounce = setTimeout(async () => {
+        const fresh = await fetchAndHydrateState(false);
+        if (typeof onStateReplace === 'function') onStateReplace(fresh, evtType, null);
+        listeners.forEach((cb) => { try { cb({ type: evtType, state: fresh, live: true }); } catch (_) {} });
+      }, 120);
+    };
+
+    realtimeChannel = client
+      .channel(`fintrix-user-${userId}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'user_settings', filter: `user_id=eq.${userId}` }, () => triggerReload('settings_updated'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'transactions', filter: `user_id=eq.${userId}` }, () => triggerReload('tx_added'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'wishlist', filter: `user_id=eq.${userId}` }, () => triggerReload('wishlist_updated'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'holdings', filter: `user_id=eq.${userId}` }, () => triggerReload('trade_executed'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'trades', filter: `user_id=eq.${userId}` }, () => triggerReload('trade_executed'))
+      .subscribe((status) => {
+        isLiveBackend = status === 'SUBSCRIBED';
+        if (typeof onStateReplace === 'function') onStateReplace(loadState(), 'connected', null);
+      });
+
+    // Smooth 2s live market simulation ticks for real-time rising/falling AR charts
+    if (stockTickTimer) clearInterval(stockTickTimer);
+    stockTickTimer = setInterval(() => {
+      const st = loadState();
+      if (!st || !Array.isArray(st.stocks)) return;
+      st.stocks.forEach((s) => {
+        const vol = Number(s.volatility || 0.007);
+        const cur = Number(s.price);
+        const drift = (Number(s.openPrice) - cur) / Math.max(Number(s.openPrice), 1) * 0.04;
+        const shock = (Math.random() - 0.5) * 2 * vol * 0.85;
+        const nxt = Math.max(10, Number((cur * (1 + drift + shock)).toFixed(2)));
+        s.prevPrice = cur;
+        s.price = nxt;
+        s.history = [...(s.history || []), nxt].slice(-60);
+      });
+      saveState(st);
+      if (typeof onStateReplace === 'function') onStateReplace(st, 'stock_tick', null);
+    }, 2000);
   }
 
-  function resetState() {
-    const fresh = createInitialState();
-    saveState(fresh);
-    postApi('/api/reset', {});
-    return fresh;
-  }
-
+  // --- Financial Calculations ---
   function getSessionSpend(state) {
-    return state.transactions
+    return (state.transactions || [])
       .filter((tx) => tx.source !== 'trade')
+      .reduce((sum, tx) => sum + Number(tx.amount || 0), 0);
+  }
+
+  function getPendingSpend(state) {
+    return (state.transactions || [])
+      .filter((tx) => tx.syncStatus === 'pending')
       .reduce((sum, tx) => sum + Number(tx.amount || 0), 0);
   }
 
   function getPortfolioSummary(state) {
     const stocks = Array.isArray(state.stocks) ? state.stocks : [];
-    let invested = 0;
-    let value = 0;
-    let dayOpen = 0;
+    let invested = 0, value = 0, dayOpen = 0;
     stocks.forEach((s) => {
       invested += Number(s.shares || 0) * Number(s.avgBuy || 0);
       value += Number(s.shares || 0) * Number(s.price || 0);
@@ -394,6 +463,97 @@
     const dayChange = value - dayOpen;
     const dayPct = dayOpen > 0 ? (dayChange / dayOpen) * 100 : 0;
     return { invested, value, pnl, pnlPct, dayChange, dayPct };
+  }
+
+  function getCategoryTotals(state) {
+    const base = state.baselineCategoryTotals || { Apparel: 0, Tech: 0, Dining: 0, Groceries: 0, Transport: 0 };
+    const totals = { Apparel: base.Apparel, Tech: base.Tech, Dining: base.Dining, Groceries: base.Groceries, Transport: base.Transport };
+    (state.transactions || []).forEach((tx) => {
+      if (tx.source === 'trade') return;
+      const key = CATEGORY_KEY_MAP[tx.category] || 'Transport';
+      totals[key] += Number(tx.amount || 0);
+    });
+    return totals;
+  }
+
+  function getCategorySpentByName(state, categoryName) {
+    const totals = getCategoryTotals(state);
+    return totals[CATEGORY_KEY_MAP[categoryName] || 'Transport'] || 0;
+  }
+
+  function getCategoryRemaining(state, categoryName) {
+    return (CATEGORY_CAPS[categoryName] || 10000) - getCategorySpentByName(state, categoryName);
+  }
+
+  function evaluatePurchase(state, amount, category) {
+    const numAmount = Number(amount) || 0;
+    const currentSpent = getSessionSpend(state);
+    const projectedSpent = currentSpent + numAmount;
+    const allowanceRemaining = state.mallAllowance - currentSpent;
+    const crossesAllowance = projectedSpent > state.mallAllowance;
+    const allowanceOverage = Math.max(0, projectedSpent - state.mallAllowance);
+
+    const categoryCap = CATEGORY_CAPS[category] || 10000;
+    const categorySpent = getCategorySpentByName(state, category);
+    const categoryRemaining = categoryCap - categorySpent;
+    const crossesCategoryCap = categorySpent + numAmount > categoryCap;
+    const categoryOverage = Math.max(0, categorySpent + numAmount - categoryCap);
+
+    return {
+      amount: numAmount, category, currentSpent, projectedSpent,
+      allowanceRemaining, crossesAllowance, allowanceOverage,
+      categoryCap, categorySpent, categoryRemaining, crossesCategoryCap, categoryOverage,
+      requiresDoubleConfirm: crossesAllowance || crossesCategoryCap,
+      workHours: Math.max(0.2, numAmount / 740).toFixed(1),
+      emi3Month: Math.round(numAmount / 3)
+    };
+  }
+
+  // --- Mutations (Optimistic Local Update + Persisted to Supabase Postgres) ---
+  function addTransaction(state, { name, amount, category, source, wishlistId }) {
+    const numAmount = Number(amount);
+    if (!numAmount || numAmount <= 0) return null;
+    const now = Date.now();
+    const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const tx = {
+      id: randId('tx'),
+      name: String(name || 'Quick Purchase').trim(),
+      amount: Math.round(numAmount),
+      category: category || 'Style & Apparel',
+      time: timeStr,
+      timestamp: now,
+      source: source || state.environment || 'mall',
+      syncStatus: 'pending'
+    };
+    state.transactions.unshift(tx);
+    if (wishlistId) state.wishlist = state.wishlist.filter((w) => w.id !== wishlistId);
+    saveState(state);
+
+    const client = getClient();
+    const userId = uid();
+    if (client && userId) {
+      client.from('transactions').insert({
+        id: tx.id, user_id: userId, name: tx.name, amount: tx.amount,
+        category: tx.category, time_label: tx.time, timestamp_ms: tx.timestamp,
+        source: tx.source, sync_status: tx.syncStatus
+      }).then(() => {});
+      if (wishlistId) client.from('wishlist').delete().eq('user_id', userId).eq('id', wishlistId).then(() => {});
+    }
+
+    // Automatically mirror simulated purchases to the Fintrix Android Firestore DB when Google-linked!
+    if (global.FintrixFirebase && typeof global.FintrixFirebase.getCurrentUser === 'function' && global.FintrixFirebase.getCurrentUser()) {
+      global.FintrixFirebase.syncSimulatedPurchase({
+        merchant: tx.name,
+        amount: tx.amount,
+        category: tx.category,
+        dateMillis: tx.timestamp,
+        note: `Logged on FINTRIX web (${tx.source})`
+      }).then((res) => {
+        global.dispatchEvent(new CustomEvent('fintrix-android-sync-result', { detail: { tx, res } }));
+      }).catch(() => {});
+    }
+
+    return tx;
   }
 
   function executeTrade(state, symbol, side, shares) {
@@ -416,187 +576,139 @@
       state.bank.syncedAccountBalance = Math.round(state.bank.syncedAccountBalance + total);
     }
 
+    const now = Date.now();
     const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    const trade = { id: `tr-${Date.now()}`, symbol, side: dir, shares: qty, price: px, total, time: timeStr, timestamp: Date.now() };
+    const trade = { id: randId('tr'), symbol, side: dir, shares: qty, price: px, total, time: timeStr, timestamp: now };
     state.trades = state.trades || [];
     state.trades.unshift(trade);
-    saveState(state);
-    postApi('/api/trade', { symbol, side: dir, shares: qty });
-    return trade;
-  }
-
-  function getPendingSpend(state) {
-    return state.transactions
-      .filter((tx) => tx.syncStatus === 'pending')
-      .reduce((sum, tx) => sum + Number(tx.amount || 0), 0);
-  }
-
-  function getCategoryTotals(state) {
-    const totals = {
-      Apparel: state.baselineCategoryTotals.Apparel,
-      Tech: state.baselineCategoryTotals.Tech,
-      Dining: state.baselineCategoryTotals.Dining,
-      Groceries: state.baselineCategoryTotals.Groceries,
-      Transport: state.baselineCategoryTotals.Transport
-    };
-    state.transactions.forEach((tx) => {
-      if (tx.source === 'trade') return;
-      const key = CATEGORY_KEY_MAP[tx.category] || 'Transport';
-      totals[key] += Number(tx.amount || 0);
-    });
-    return totals;
-  }
-
-  function getCategorySpentByName(state, categoryName) {
-    const totals = getCategoryTotals(state);
-    const key = CATEGORY_KEY_MAP[categoryName] || 'Transport';
-    return totals[key] || 0;
-  }
-
-  function getCategoryRemaining(state, categoryName) {
-    const cap = CATEGORY_CAPS[categoryName] || 10000;
-    const spent = getCategorySpentByName(state, categoryName);
-    return cap - spent;
-  }
-
-  /**
-   * Evaluates whether a proposed purchase crosses either the session allowance
-   * or its category cap so the UI can trigger the mandatory double-confirmation guard.
-   */
-  function evaluatePurchase(state, amount, category) {
-    const numAmount = Number(amount) || 0;
-    const currentSpent = getSessionSpend(state);
-    const projectedSpent = currentSpent + numAmount;
-    const allowanceRemaining = state.mallAllowance - currentSpent;
-    const crossesAllowance = projectedSpent > state.mallAllowance;
-    const allowanceOverage = Math.max(0, projectedSpent - state.mallAllowance);
-
-    const categoryCap = CATEGORY_CAPS[category] || 10000;
-    const categorySpent = getCategorySpentByName(state, category);
-    const categoryRemaining = categoryCap - categorySpent;
-    const crossesCategoryCap = categorySpent + numAmount > categoryCap;
-    const categoryOverage = Math.max(0, categorySpent + numAmount - categoryCap);
-
-    const requiresDoubleConfirm = crossesAllowance || crossesCategoryCap;
-
-    return {
-      amount: numAmount,
-      category,
-      currentSpent,
-      projectedSpent,
-      allowanceRemaining,
-      crossesAllowance,
-      allowanceOverage,
-      categoryCap,
-      categorySpent,
-      categoryRemaining,
-      crossesCategoryCap,
-      categoryOverage,
-      requiresDoubleConfirm,
-      workHours: Math.max(0.2, numAmount / 740).toFixed(1),
-      emi3Month: Math.round(numAmount / 3)
-    };
-  }
-
-  function addTransaction(state, { name, amount, category, source }) {
-    const numAmount = Number(amount);
-    if (!numAmount || numAmount <= 0) return null;
-
-    const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     const tx = {
-      id: `tx-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-      name: String(name || 'Quick Purchase').trim(),
-      amount: Math.round(numAmount),
-      category: category || 'Style & Apparel',
-      time: timeStr,
-      timestamp: Date.now(),
-      source: source || state.environment || 'mall',
-      syncStatus: 'pending'
+      id: randId('tx-tr'), name: `${dir} ${qty} ${symbol} @ ₹${px.toFixed(2)}`,
+      amount: dir === 'BUY' ? Math.round(total) : -Math.round(total),
+      category: 'Investments', time: timeStr, timestamp: now, source: 'trade', syncStatus: 'synced'
     };
     state.transactions.unshift(tx);
     saveState(state);
-    postApi('/api/tx', {
-      name: tx.name,
-      amount: tx.amount,
-      category: tx.category,
-      source: tx.source,
-      wishlistId: arguments[1] && arguments[1].wishlistId ? arguments[1].wishlistId : null
-    });
-    return tx;
+
+    const client = getClient();
+    const userId = uid();
+    if (client && userId) {
+      Promise.all([
+        client.from('holdings').upsert({ user_id: userId, symbol, shares: stock.shares, avg_buy: stock.avgBuy }, { onConflict: 'user_id,symbol' }),
+        client.from('trades').insert({ id: trade.id, user_id: userId, symbol, side: dir, shares: qty, price: px, total, time_label: timeStr, timestamp_ms: now }),
+        client.from('transactions').insert({ id: tx.id, user_id: userId, name: tx.name, amount: tx.amount, category: tx.category, time_label: tx.time, timestamp_ms: tx.timestamp, source: 'trade', sync_status: 'synced' }),
+        client.from('user_settings').update({ synced_account_balance: state.bank.syncedAccountBalance, updated_at: new Date().toISOString() }).eq('user_id', userId)
+      ]).catch(() => {});
+    }
+    return trade;
   }
 
   function addWishlistItem(state, item) {
+    const now = Date.now();
     const entry = {
-      id: `wl-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-      title: item.title,
-      price: Number(item.price) || 0,
-      category: item.category || 'Style & Apparel',
-      source: item.source || state.environment || 'mall',
-      addedAt: Date.now(),
-      expiresAt: Date.now() + 24 * 60 * 60 * 1000
+      id: randId('wl'), title: item.title, price: Number(item.price) || 0,
+      category: item.category || 'Style & Apparel', source: item.source || state.environment || 'mall',
+      addedAt: now, expiresAt: now + 24 * 3600 * 1000
     };
     state.wishlist.unshift(entry);
     saveState(state);
-    postApi('/api/wishlist/add', entry);
+    const client = getClient();
+    const userId = uid();
+    if (client && userId) {
+      client.from('wishlist').insert({
+        id: entry.id, user_id: userId, title: entry.title, price: entry.price,
+        category: entry.category, source: entry.source, added_at: entry.addedAt, expires_at: entry.expiresAt
+      }).then(() => {});
+    }
     return entry;
   }
 
   function removeWishlistItem(state, id) {
     state.wishlist = state.wishlist.filter((item) => item.id !== id);
     saveState(state);
-    postApi('/api/wishlist/remove', { id });
+    const client = getClient();
+    const userId = uid();
+    if (client && userId) {
+      client.from('wishlist').delete().eq('user_id', userId).eq('id', id).then(() => {});
+    }
   }
 
   function setBankInterval(state, hours) {
     const numeric = Number(hours);
     state.bank.intervalHours = Number.isFinite(numeric) ? numeric : 3;
-    if (state.bank.intervalHours > 0) {
-      state.bank.nextSyncAt = Date.now() + state.bank.intervalHours * 3600 * 1000;
-    } else {
-      state.bank.nextSyncAt = null;
-    }
+    state.bank.nextSyncAt = state.bank.intervalHours > 0 ? Date.now() + state.bank.intervalHours * 3600 * 1000 : null;
     saveState(state);
-    postApi('/api/bank/interval', { hours: state.bank.intervalHours });
+    const client = getClient();
+    const userId = uid();
+    if (client && userId) {
+      client.from('user_settings').update({
+        interval_hours: state.bank.intervalHours, next_sync_at: state.bank.nextSyncAt, updated_at: new Date().toISOString()
+      }).eq('user_id', userId).then(() => {});
+    }
   }
 
   function setEnvironment(state, envId) {
     state.environment = envId === 'street' ? 'street' : 'mall';
     saveState(state);
-    postApi('/api/env', { environment: state.environment });
+    const client = getClient();
+    const userId = uid();
+    if (client && userId) {
+      client.from('user_settings').update({ environment: state.environment, updated_at: new Date().toISOString() }).eq('user_id', userId).then(() => {});
+    }
   }
 
   function setDay(state, day) {
     state.currentDay = Math.max(1, Math.min(30, Number(day) || 14));
     saveState(state);
-    postApi('/api/day', { day: state.currentDay });
+    const client = getClient();
+    const userId = uid();
+    if (client && userId) {
+      client.from('user_settings').update({ current_day: state.currentDay, updated_at: new Date().toISOString() }).eq('user_id', userId).then(() => {});
+    }
   }
 
   /**
-   * Reconciles ONLY real pending transactions against the bank balance (no random fake entries).
+   * Reconciles ONLY real pending transactions (NO fake/random entries!).
    */
   function performBankSync(state) {
     const now = Date.now();
-    const pendingItems = state.transactions.filter((tx) => tx.syncStatus === 'pending');
+    const pendingItems = (state.transactions || []).filter((tx) => tx.syncStatus === 'pending');
     const pendingTotal = pendingItems.reduce((sum, tx) => sum + Number(tx.amount || 0), 0);
+    pendingItems.forEach((tx) => { tx.syncStatus = 'synced'; });
 
-    pendingItems.forEach((tx) => {
-      tx.syncStatus = 'synced';
-    });
-
-    state.bank.syncedAccountBalance = Math.max(0, state.bank.syncedAccountBalance - pendingTotal);
+    state.bank.syncedAccountBalance = Math.max(0, Math.round(state.bank.syncedAccountBalance - pendingTotal));
     state.bank.lastSyncedAt = now;
     state.bank.syncCount += 1;
-    state.bank.nextSyncAt =
-      state.bank.intervalHours > 0 ? now + state.bank.intervalHours * 3600 * 1000 : null;
-
+    state.bank.nextSyncAt = state.bank.intervalHours > 0 ? now + state.bank.intervalHours * 3600 * 1000 : null;
     saveState(state);
-    postApi('/api/bank/sync', {});
-    return {
-      settledCount: pendingItems.length,
-      settledTotal: pendingTotal,
-      pulledTx: null,
-      syncedBalance: state.bank.syncedAccountBalance
-    };
+
+    const client = getClient();
+    const userId = uid();
+    if (client && userId) {
+      const jobs = [
+        client.from('user_settings').update({
+          synced_account_balance: state.bank.syncedAccountBalance,
+          last_synced_at: now,
+          next_sync_at: state.bank.nextSyncAt,
+          sync_count: state.bank.syncCount,
+          updated_at: new Date().toISOString()
+        }).eq('user_id', userId)
+      ];
+      if (pendingItems.length > 0) {
+        jobs.push(client.from('transactions').update({ sync_status: 'synced' }).eq('user_id', userId).eq('sync_status', 'pending'));
+      }
+      Promise.all(jobs).catch(() => {});
+    }
+    return { settledCount: pendingItems.length, settledTotal: pendingTotal, pulledTx: null, syncedBalance: state.bank.syncedAccountBalance };
+  }
+
+  function resetState() {
+    const client = getClient();
+    if (client && currentUser) {
+      seedStarterDataForUser(currentUser).then(() => fetchAndHydrateState(false));
+    }
+    const fresh = createInitialState();
+    saveState(fresh);
+    return fresh;
   }
 
   function formatCountdown(msRemaining) {
@@ -610,78 +722,41 @@
 
   function formatINR(num) {
     const abs = Math.abs(Math.round(Number(num) || 0));
-    const sign = Number(num) < 0 ? '-' : '';
-    return `${sign}₹${abs.toLocaleString('en-IN')}`;
+    return `${Number(num) < 0 ? '-' : ''}₹${abs.toLocaleString('en-IN')}`;
   }
 
   function formatRelativeTime(ts) {
     const diffMin = Math.max(0, Math.floor((Date.now() - ts) / 60000));
     if (diffMin < 1) return 'just now';
     if (diffMin < 60) return `${diffMin}m ago`;
-    const hrs = Math.floor(diffMin / 60);
-    return `${hrs}h ${diffMin % 60}m ago`;
+    return `${Math.floor(diffMin / 60)}h ${diffMin % 60}m ago`;
   }
 
-  /**
-   * Computes projected category spending for any day 1..30 using a realistic
-   * weekday/weekend weighted cumulative curve instead of linear scaling.
-   */
   function getTotalsForDay(state, day) {
     const base = getCategoryTotals(state);
     const targetDay = Math.max(1, Math.min(30, Number(day) || 14));
-    const weightForDay = (d) => {
-      const dow = d % 7;
-      // Weekend spikes (Sat/Sun)
-      return dow === 6 || dow === 0 ? 1.55 : dow === 5 ? 1.25 : 0.85;
-    };
-    let cumTarget = 0;
-    let cumRef = 0;
+    const weight = (d) => (d % 7 === 6 || d % 7 === 0 ? 1.55 : d % 7 === 5 ? 1.25 : 0.85);
+    let cumT = 0, cumR = 0;
     for (let d = 1; d <= 30; d++) {
-      const w = weightForDay(d);
-      if (d <= targetDay) cumTarget += w;
-      if (d <= 14) cumRef += w;
+      const w = weight(d);
+      if (d <= targetDay) cumT += w;
+      if (d <= 14) cumR += w;
     }
-    const factor = cumTarget / cumRef;
+    const factor = cumT / cumR;
     const out = {};
-    Object.keys(base).forEach((k) => {
-      out[k] = Math.round(base[k] * factor);
-    });
+    Object.keys(base).forEach((k) => { out[k] = Math.round(base[k] * factor); });
     return out;
   }
 
   global.AuraStore = {
-    STORAGE_KEY,
-    ENVIRONMENTS,
-    CATEGORY_CAPS,
-    CATEGORY_KEY_MAP,
-    loadState,
-    saveState,
-    resetState,
-    getSessionSpend,
-    getPortfolioSummary,
-    executeTrade,
-    getPendingSpend,
-    getCategoryTotals,
-    getCategorySpentByName,
-    getCategoryRemaining,
-    evaluatePurchase,
-    addTransaction,
-    addWishlistItem,
-    removeWishlistItem,
-    setBankInterval,
-    setEnvironment,
-    setDay,
-    performBankSync,
-    connectLiveSync,
-    fetchServerInfo,
-    ensureAuth,
-    logout,
-    getToken,
-    onUpdate,
-    getSyncStatus,
-    formatCountdown,
-    formatINR,
-    formatRelativeTime,
-    getTotalsForDay
+    STORAGE_KEY, ENVIRONMENTS, CATEGORY_CAPS, CATEGORY_KEY_MAP,
+    loadState, saveState, resetState,
+    getSessionSpend, getPortfolioSummary, executeTrade, getPendingSpend,
+    getCategoryTotals, getCategorySpentByName, getCategoryRemaining, evaluatePurchase,
+    addTransaction, addWishlistItem, removeWishlistItem,
+    setBankInterval, setEnvironment, setDay, performBankSync,
+    connectLiveSync, fetchServerInfo,
+    ensureAuth, signIn, signUp, logout, onUpdate, getSyncStatus,
+    formatCountdown, formatINR, formatRelativeTime, getTotalsForDay
   };
 })(window);

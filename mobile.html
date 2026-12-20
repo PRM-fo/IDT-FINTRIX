@@ -276,6 +276,30 @@
           Reset Demo Data Across All Devices
         </button>
       </div>
+
+      <!-- Fintrix Android App Sync Card (Named Firestore DB) -->
+      <div class="glass-emerald rounded-2xl p-4">
+        <div class="flex items-center justify-between mb-1.5">
+          <div>
+            <div class="text-xs font-bold text-white">Android App Live Sync</div>
+            <div class="text-[10px] text-emerald-300/85">Firebase Named Firestore • /users/{uid}/transactions</div>
+          </div>
+          <span id="m-fb-pill" class="text-[9px] font-bold px-2 py-0.5 rounded-full bg-slate-900 text-slate-400">Ready</span>
+        </div>
+
+        <div id="m-fb-cfg" class="hidden space-y-2 my-2.5">
+          <p class="text-[10px] text-slate-300">Paste Web config from Firebase project <span class="mono text-cyan-300">gen-lang-client-0603982153</span>:</p>
+          <input id="m-fb-apikey" type="text" placeholder="Firebase apiKey" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white mono text-[11px]" />
+          <input id="m-fb-appid" type="text" placeholder="Firebase appId" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white mono text-[11px]" />
+          <input id="m-fb-sender" type="text" placeholder="messagingSenderId (optional)" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white mono text-[11px]" />
+          <button id="m-fb-save" class="w-full py-2 rounded-xl bg-cyan-500/20 text-cyan-200 border border-cyan-400/40 font-bold text-xs">Save Firebase Config</button>
+        </div>
+
+        <button id="m-fb-auth-btn" class="w-full py-2.5 rounded-xl bg-slate-900/90 border border-emerald-400/45 text-white font-bold text-xs mt-1.5">
+          Sign in with Google to Sync Android
+        </button>
+        <div id="m-fb-user" class="hidden text-[10px] text-emerald-300 mt-1.5 truncate"></div>
+      </div>
     </section>
 
     <!-- TAB 5: 24H HOLD WISHLIST -->
@@ -396,6 +420,10 @@
     </div>
   </nav>
 
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.min.js"></script>
+  <script src="./supabase-config.js"></script>
+  <script src="./firebase-config.js"></script>
+  <script type="module" src="./fintrix-firebase.js"></script>
   <script src="./aura-store.js"></script>
   <script>
     // ==========================================
@@ -831,11 +859,12 @@
     });
 
     // ==========================================
-    // ALL TRANSACTIONS FEED (No mode filter!)
+    let androidTxs = [];
+    // ALL TRANSACTIONS FEED (Unified: Supabase + live Fintrix Android Firestore!)
     // ==========================================
     function renderLiveFeed() {
       const list = document.getElementById('live-feed-list');
-      const all = state.transactions || [];
+      const all = [...androidTxs, ...(state.transactions || [])].sort((a, b) => Number(b.timestamp || 0) - Number(a.timestamp || 0));
       document.getElementById('live-tx-count').textContent = `${all.length} entries`;
       if (!all.length) {
         list.innerHTML = `<div class="glass rounded-2xl p-6 text-center text-xs text-slate-400">No transactions yet.</div>`;
@@ -843,7 +872,7 @@
       }
       list.innerHTML = '';
       all.forEach((tx) => {
-        const icon = tx.source === 'trade' ? '📈' : tx.source === 'bank' ? '🏦' : tx.source === 'street' ? '🌃' : '🏬';
+        const icon = tx.source === 'android' ? '🤖' : tx.source === 'trade' ? '📈' : tx.source === 'bank' ? '🏦' : tx.source === 'street' ? '🌃' : '🏬';
         const badge = tx.syncStatus === 'pending'
           ? '<span class="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-400/35">pending</span>'
           : '<span class="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-400/30">synced</span>';
@@ -956,11 +985,83 @@
 
     document.getElementById('m-logout-btn').addEventListener('click', () => AuraStore.logout());
 
+    (function initMobileAndroidSync() {
+      const pill = document.getElementById('m-fb-pill');
+      const cfg = document.getElementById('m-fb-cfg');
+      const btn = document.getElementById('m-fb-auth-btn');
+      const uLine = document.getElementById('m-fb-user');
+      if (!pill || !btn) return;
+
+      const isCfg = window.FINTRIX_FIREBASE_HELPERS && window.FINTRIX_FIREBASE_HELPERS.isConfigured();
+      if (!isCfg) {
+        cfg.classList.remove('hidden');
+        pill.textContent = 'Needs Keys';
+      }
+      document.getElementById('m-fb-save').addEventListener('click', () => {
+        const apiKey = document.getElementById('m-fb-apikey').value.trim();
+        const appId = document.getElementById('m-fb-appid').value.trim();
+        const messagingSenderId = document.getElementById('m-fb-sender').value.trim();
+        if (!apiKey || !appId) { showToast('Enter apiKey and appId', true); return; }
+        window.FINTRIX_FIREBASE_HELPERS.saveConfigOverride({ apiKey, appId, messagingSenderId });
+        window.location.reload();
+      });
+
+      const bind = () => {
+        if (!window.FintrixFirebase) return;
+        window.FintrixFirebase.subscribeFintrixAuth((u) => {
+          if (u) {
+            pill.textContent = 'Synced';
+            pill.className = 'text-[9px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/40';
+            btn.textContent = 'Sign out Android Sync';
+            uLine.textContent = `● Connected: ${u.email}`;
+            uLine.classList.remove('hidden');
+            window.FintrixFirebase.subscribeAndroidTransactions((items) => {
+              androidTxs = items;
+              renderLiveFeed();
+            });
+          } else {
+            pill.textContent = isCfg ? 'Ready' : 'Needs Keys';
+            pill.className = 'text-[9px] font-bold px-2 py-0.5 rounded-full bg-slate-900 text-slate-400';
+            btn.textContent = 'Sign in with Google to Sync Android';
+            uLine.classList.add('hidden');
+            androidTxs = [];
+            renderLiveFeed();
+          }
+        });
+        btn.onclick = async () => {
+          try {
+            if (!window.FintrixFirebase.isConfigured()) {
+              cfg.classList.remove('hidden');
+              showToast('Paste Firebase Web keys first', true);
+              return;
+            }
+            if (window.FintrixFirebase.getCurrentUser()) {
+              await window.FintrixFirebase.signOutFromFintrix();
+              showToast('Disconnected Android sync');
+            } else {
+              await window.FintrixFirebase.signInWithFintrixGoogle();
+              showToast('Connected to Fintrix Android!');
+            }
+          } catch (err) {
+            showToast(err.message || 'Google sign-in failed', true);
+          }
+        };
+      };
+      if (window.FintrixFirebase) bind();
+      else window.addEventListener('fintrix-firebase-ready', bind, { once: true });
+
+      window.addEventListener('fintrix-android-sync-result', (e) => {
+        const res = e.detail && e.detail.res;
+        if (res && !res.ok) showToast(`Android sync error: ${res.error}`, true);
+        else if (res && res.ok) showToast('Mirrored to Fintrix Android app');
+      });
+    })();
+
     (async function bootMobile() {
       const authUser = await AuraStore.ensureAuth('./mobile.html');
       if (authUser === false) return; // redirecting to login.html
       if (authUser && authUser.displayName) {
-        document.getElementById('m-header-sub').textContent = `${authUser.displayName} • Synced via Cloud DB`;
+        document.getElementById('m-header-sub').textContent = `${authUser.displayName} • Synced via Supabase`;
       }
       state = AuraStore.loadState();
       renderAll();
