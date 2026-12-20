@@ -1,11 +1,11 @@
 /**
  * FINTRIX — Public Firebase Web App Config (for syncing with Fintrix Android App)
  *
- * Fill in apiKey, messagingSenderId, and appId from:
- * Firebase Console → project `gen-lang-client-0603982153` → Project Settings → Your apps → Web (`</>`).
+ * Non-secret project identifiers are pre-filled. Do NOT hardcode apiKey or appId here —
+ * enter them in the in-app Android App Sync setup card (stored in localStorage) or via
+ * environment injection on a Next.js/Vercel build.
  *
- * IMPORTANT: Always keep databaseId set to the shared named Firestore database ID
- * so web writes appear in the Fintrix Android app.
+ * IMPORTANT: Always pass databaseId to getFirestore(app, databaseId) — NEVER (default).
  */
 (function (global) {
   'use strict';
@@ -15,7 +15,7 @@
     authDomain: 'gen-lang-client-0603982153.firebaseapp.com',
     projectId: 'gen-lang-client-0603982153',
     storageBucket: 'gen-lang-client-0603982153.firebasestorage.app',
-    messagingSenderId: '',
+    messagingSenderId: '525155006539',
     appId: '',
     databaseId: 'ai-studio-android-fintrix-d3521cd2-0c31-47db-82fc-7c0541eb3282'
   };
@@ -33,20 +33,30 @@
 
   function getConfig() {
     const saved = getSavedConfig();
+    const env = global.FINTRIX_FIREBASE_ENV || {};
     return {
-      apiKey: saved.apiKey || DEFAULT_CONFIG.apiKey,
-      authDomain: saved.authDomain || DEFAULT_CONFIG.authDomain,
-      projectId: saved.projectId || DEFAULT_CONFIG.projectId,
-      storageBucket: saved.storageBucket || DEFAULT_CONFIG.storageBucket,
-      messagingSenderId: saved.messagingSenderId || DEFAULT_CONFIG.messagingSenderId,
-      appId: saved.appId || DEFAULT_CONFIG.appId,
-      databaseId: saved.databaseId || DEFAULT_CONFIG.databaseId
+      apiKey: saved.apiKey || env.apiKey || DEFAULT_CONFIG.apiKey,
+      authDomain: saved.authDomain || env.authDomain || DEFAULT_CONFIG.authDomain,
+      projectId: saved.projectId || env.projectId || DEFAULT_CONFIG.projectId,
+      storageBucket: saved.storageBucket || env.storageBucket || DEFAULT_CONFIG.storageBucket,
+      messagingSenderId: saved.messagingSenderId || env.messagingSenderId || DEFAULT_CONFIG.messagingSenderId,
+      appId: saved.appId || env.appId || DEFAULT_CONFIG.appId,
+      databaseId: saved.databaseId || env.databaseId || DEFAULT_CONFIG.databaseId
     };
   }
 
-  function isConfigured() {
+  function getMissingKeys() {
     const cfg = getConfig();
-    return Boolean(cfg.apiKey && cfg.appId && cfg.projectId && cfg.databaseId);
+    const missing = [];
+    if (!cfg.apiKey) missing.push('NEXT_PUBLIC_FIREBASE_API_KEY');
+    if (!cfg.appId) missing.push('NEXT_PUBLIC_FIREBASE_APP_ID');
+    if (!cfg.projectId) missing.push('NEXT_PUBLIC_FIREBASE_PROJECT_ID');
+    if (!cfg.databaseId) missing.push('NEXT_PUBLIC_FIREBASE_DATABASE_ID');
+    return missing;
+  }
+
+  function isConfigured() {
+    return getMissingKeys().length === 0;
   }
 
   function saveConfigOverride(partial) {
@@ -58,6 +68,7 @@
   global.FINTRIX_FIREBASE_HELPERS = {
     DEFAULT_CONFIG,
     getConfig,
+    getMissingKeys,
     isConfigured,
     saveConfigOverride
   };

@@ -540,17 +540,29 @@
       if (wishlistId) client.from('wishlist').delete().eq('user_id', userId).eq('id', wishlistId).then(() => {});
     }
 
-    // Automatically mirror simulated purchases to the Fintrix Android Firestore DB when Google-linked!
-    if (global.FintrixFirebase && typeof global.FintrixFirebase.getCurrentUser === 'function' && global.FintrixFirebase.getCurrentUser()) {
+    // Always attempt mirroring simulated purchases to Fintrix Android Firestore DB and surface REAL diagnostics (never fail silently!).
+    if (global.FintrixFirebase && typeof global.FintrixFirebase.syncSimulatedPurchase === 'function') {
       global.FintrixFirebase.syncSimulatedPurchase({
         merchant: tx.name,
         amount: tx.amount,
         category: tx.category,
         dateMillis: tx.timestamp,
-        note: `Logged on FINTRIX web (${tx.source})`
+        note: 'Simulated on web'
       }).then((res) => {
+        if (!res.ok) {
+          console.error('[FINTRIX Android Sync] Purchase NOT mirrored to Android:', res.error);
+        }
         global.dispatchEvent(new CustomEvent('fintrix-android-sync-result', { detail: { tx, res } }));
-      }).catch(() => {});
+      }).catch((err) => {
+        const msg = err && err.message ? err.message : 'Android Firestore sync failed.';
+        console.error('[FINTRIX Android Sync] Unexpected error:', err);
+        global.dispatchEvent(new CustomEvent('fintrix-android-sync-result', { detail: { tx, res: { ok: false, error: msg } } }));
+      });
+    } else {
+      console.warn('[FINTRIX Android Sync] Firebase bridge not loaded yet.');
+      global.dispatchEvent(new CustomEvent('fintrix-android-sync-result', {
+        detail: { tx, res: { ok: false, error: 'Firebase bridge not loaded yet.' } }
+      }));
     }
 
     return tx;
