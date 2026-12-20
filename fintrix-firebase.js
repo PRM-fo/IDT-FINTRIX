@@ -185,6 +185,25 @@ function attachAuthWatcher() {
   }
 }
 
+function formatFirebaseAuthError(err) {
+  const code = err && typeof err.code === 'string' ? err.code : '';
+  if (code) {
+    console.error('[FintrixFirebase] Auth error code:', code, err);
+  }
+  switch (code) {
+    case 'auth/unauthorized-domain':
+      return 'Add fin-trix.vercel.app in Firebase Auth → Authorized domains';
+    case 'auth/popup-blocked':
+      return 'Sign-in popup was blocked by your browser. Allow popups for this site and try again.';
+    case 'auth/popup-closed-by-user':
+      return 'Google sign-in popup was closed before finishing. Try again.';
+    case 'auth/cancelled-popup-request':
+      return 'Another Google sign-in popup is already open. Finish or close it and try again.';
+    default:
+      return (err && err.message) ? err.message : 'Google Sign-In failed.';
+  }
+}
+
 async function signInWithFintrixGoogle() {
   try {
     const { auth } = ensureReady();
@@ -200,10 +219,12 @@ async function signInWithFintrixGoogle() {
     });
     return currentUser;
   } catch (err) {
-    const msg = err && err.message ? err.message : 'Google Sign-In failed.';
-    console.error('[FintrixFirebase] signInWithFintrixGoogle failed:', err);
-    emitStatus({ state: 'error', lastError: msg });
-    throw err;
+    const msg = formatFirebaseAuthError(err);
+    console.error('[FintrixFirebase] signInWithFintrixGoogle failed:', (err && err.code) || 'unknown', err);
+    emitStatus({ state: isConfigured() ? 'error' : 'unconfigured', lastError: msg });
+    const wrapped = new Error(msg);
+    if (err && err.code) wrapped.code = err.code;
+    throw wrapped;
   }
 }
 
@@ -461,7 +482,10 @@ window.FintrixFirebase = {
   getSyncStatus,
   subscribeSyncStatus,
   normalizeFintrixCategory,
+  getAuthErrorMessage: formatFirebaseAuthError,
+  signInWithGoogle: signInWithFintrixGoogle,
   signInWithFintrixGoogle,
+  signOutGoogle: signOutFromFintrix,
   signOutFromFintrix,
   subscribeFintrixAuth,
   syncTransaction,

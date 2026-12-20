@@ -3589,6 +3589,17 @@
       const bindFirebase = () => {
         if (!window.FintrixFirebase) return;
         window.FintrixFirebase.subscribeSyncStatus(renderDiag);
+        window.FintrixFirebase.subscribeFintrixAuth((user) => {
+          if (user) {
+            const toastMsg = document.getElementById('toast-message');
+            const toastBanner = document.getElementById('toast-banner');
+            if (toastMsg && toastBanner && toastMsg.textContent.includes('Signed out of Google')) {
+              clearTimeout(toastTimer);
+              toastBanner.classList.add('opacity-0', '-translate-y-2');
+              toastBanner.classList.remove('opacity-100', 'translate-y-0');
+            }
+          }
+        });
         authBtn.onclick = async () => {
           try {
             if (!window.FintrixFirebase.isConfigured()) {
@@ -3600,11 +3611,14 @@
               await window.FintrixFirebase.signOutFromFintrix();
               showToast('Disconnected Android Firebase sync');
             } else {
-              await window.FintrixFirebase.signInWithFintrixGoogle();
+              await window.FintrixFirebase.signInWithGoogle();
               showToast('Google connected — purchases now sync to Fintrix Android!');
             }
           } catch (err) {
-            showToast(err.message || 'Google sign-in failed', true);
+            const msg = window.FintrixFirebase.getAuthErrorMessage
+              ? window.FintrixFirebase.getAuthErrorMessage(err)
+              : (err.message || 'Google sign-in failed');
+            showToast(msg, true);
           }
         };
       };

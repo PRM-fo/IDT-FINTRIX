@@ -1066,6 +1066,13 @@
         window.FintrixFirebase.subscribeSyncStatus(renderDiag);
         window.FintrixFirebase.subscribeFintrixAuth((u) => {
           if (u) {
+            const tInner = document.getElementById('m-toast-inner');
+            const tEl = document.getElementById('m-toast');
+            if (tInner && tEl && tInner.textContent.includes('Signed out of Google')) {
+              clearTimeout(showToast._t);
+              tEl.classList.add('opacity-0');
+              tEl.classList.remove('opacity-100');
+            }
             window.FintrixFirebase.subscribeAndroidTransactions((items) => {
               androidTxs = items;
               renderLiveFeed();
@@ -1086,11 +1093,14 @@
               await window.FintrixFirebase.signOutFromFintrix();
               showToast('Disconnected Android sync');
             } else {
-              await window.FintrixFirebase.signInWithFintrixGoogle();
+              await window.FintrixFirebase.signInWithGoogle();
               showToast('Connected to Fintrix Android!');
             }
           } catch (err) {
-            showToast(err.message || 'Google sign-in failed', true);
+            const msg = window.FintrixFirebase.getAuthErrorMessage
+              ? window.FintrixFirebase.getAuthErrorMessage(err)
+              : (err.message || 'Google sign-in failed');
+            showToast(msg, true);
           }
         };
       };
