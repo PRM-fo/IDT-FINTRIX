@@ -168,6 +168,7 @@
   function clearLocalCache() {
     currentStateCache = null;
     try { global.localStorage.removeItem(STORAGE_KEY); } catch (_) {}
+    try { global.localStorage.removeItem('fintrix_pending_web_trades_v1'); } catch (_) {}
   }
 
   function redirectToLogin(nextPage) {
@@ -721,14 +722,17 @@
   // --- Mutations (Optimistic Local Update + Persisted to Supabase Postgres) ---
   function addTransaction(state, { name, amount, category, source, wishlistId }) {
     const numAmount = Number(amount);
-    if (!numAmount || numAmount <= 0) return null;
+    if (!Number.isFinite(numAmount) || numAmount <= 0 || numAmount > 10000000) return null;
+    const cleanName = String(name || 'Quick Purchase').trim().slice(0, 80);
+    if (!cleanName) return null;
+    const cleanCategory = String(category || 'Style & Apparel').trim().slice(0, 40) || 'Other';
     const now = Date.now();
     const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     const tx = {
       id: randId('tx'),
-      name: String(name || 'Quick Purchase').trim(),
+      name: cleanName,
       amount: Math.round(numAmount),
-      category: category || 'Style & Apparel',
+      category: cleanCategory,
       time: timeStr,
       timestamp: now,
       source: source || state.environment || 'mall',
@@ -1156,10 +1160,15 @@
   }
 
   function addWishlistItem(state, item) {
+    const numPrice = Number(item.price);
+    if (!Number.isFinite(numPrice) || numPrice < 0 || numPrice > 10000000) return null;
+    const cleanTitle = String(item.title || '').trim().slice(0, 80);
+    if (!cleanTitle) return null;
+    const cleanCategory = String(item.category || 'Style & Apparel').trim().slice(0, 40) || 'Other';
     const now = Date.now();
     const entry = {
-      id: randId('wl'), title: item.title, price: Number(item.price) || 0,
-      category: item.category || 'Style & Apparel', source: item.source || state.environment || 'mall',
+      id: randId('wl'), title: cleanTitle, price: Math.round(numPrice),
+      category: cleanCategory, source: item.source || state.environment || 'mall',
       addedAt: now, expiresAt: now + 24 * 3600 * 1000
     };
     state.wishlist.unshift(entry);

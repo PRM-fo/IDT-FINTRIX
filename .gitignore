@@ -1,6 +1,8 @@
 # Generated build-time env & local databases
 firebase-env.js
-.env.local
+.env
+.env.*
+!.env.local.example
 fintrix.db
 fintrix.db-wal
 fintrix.db-shm

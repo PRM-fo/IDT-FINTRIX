@@ -7,7 +7,7 @@
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Three.js r128 -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" integrity="sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu" crossorigin="anonymous"></script>
   <!-- QR Code Generator for Companion Device Pairing -->
   <!-- Google Fonts: Inter & JetBrains Mono -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -944,7 +944,7 @@
   </footer>
 
   <!-- Supabase Client + Shared Store, Firebase Android Bridge, PBR Textures & Realtime Sync -->
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.min.js" integrity="sha384-YieCqqg9gQufX7+5HcFvCEg/n3KUEdl8/Jb+A6J0npf1mB740VayvwKjTrtCeUoy" crossorigin="anonymous"></script>
   <script src="./supabase-config.js"></script>
   <script src="./firebase-env.js"></script>
   <script src="./firebase-config.js"></script>
@@ -2912,6 +2912,15 @@
     uiState.stocksFullscreen = false;
     uiState.selectedSymbol = 'RELIANCE';
 
+    function escapeHtml(raw) {
+      return String(raw ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
     function makeSparklineSVG(hist, isUp) {
       if (!hist || hist.length < 2) return '';
       const w = 68, h = 24;
@@ -3013,11 +3022,14 @@
           const isUp = chg >= 0;
           const row = document.createElement('div');
           row.className = `bg-slate-950/75 border ${st.symbol === uiState.selectedSymbol ? 'border-cyan-400/55' : 'border-slate-800'} rounded-xl p-2.5 text-xs hover:border-cyan-500/40 transition`;
+          const safeSym = escapeHtml(st.symbol);
+          const safeName = escapeHtml(st.name);
+          const safeShares = escapeHtml(st.shares);
           row.innerHTML = `
-            <div class="flex items-center justify-between gap-2 mb-1.5 cursor-pointer" data-sel="${st.symbol}">
+            <div class="flex items-center justify-between gap-2 mb-1.5 cursor-pointer" data-sel="1">
               <div class="min-w-0">
-                <div class="font-bold text-white flex items-center gap-1.5">${st.symbol} <span class="text-[9px] text-slate-400 font-normal">${st.shares} sh</span></div>
-                <div class="text-[10px] text-slate-400 truncate">${st.name}</div>
+                <div class="font-bold text-white flex items-center gap-1.5">${safeSym} <span class="text-[9px] text-slate-400 font-normal">${safeShares} sh</span></div>
+                <div class="text-[10px] text-slate-400 truncate">${safeName}</div>
               </div>
               ${makeSparklineSVG(st.history, isUp)}
               <div class="text-right shrink-0">
@@ -3026,9 +3038,9 @@
               </div>
             </div>
             <div class="flex items-center gap-1.5">
-              <button data-buy="${st.symbol}" class="flex-1 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-300 border border-emerald-400/35 font-semibold text-[10px] cursor-pointer">+ Buy 1</button>
-              <button data-sell="${st.symbol}" class="flex-1 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 text-rose-200 border border-rose-400/35 font-semibold text-[10px] cursor-pointer">− Sell 1</button>
-              <button data-ar="${st.symbol}" class="px-2 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/35 text-cyan-200 border border-cyan-400/35 font-semibold text-[10px] cursor-pointer">AR ⛶</button>
+              <button data-buy="1" class="flex-1 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-300 border border-emerald-400/35 font-semibold text-[10px] cursor-pointer">+ Buy 1</button>
+              <button data-sell="1" class="flex-1 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 text-rose-200 border border-rose-400/35 font-semibold text-[10px] cursor-pointer">− Sell 1</button>
+              <button data-ar="1" class="px-2 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/35 text-cyan-200 border border-cyan-400/35 font-semibold text-[10px] cursor-pointer">AR ⛶</button>
             </div>
           `;
           row.querySelector('[data-sel]').addEventListener('click', () => { uiState.selectedSymbol = st.symbol; renderStocksUI(); });
@@ -3058,15 +3070,15 @@
           const badge = isAndroid
             ? '<span class="text-[8px] px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-400/35 ml-1 font-semibold">from Android</span>'
             : tr.syncStatus === 'pending'
-              ? `<span class="text-[8px] px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 border border-amber-400/35 ml-1 font-semibold" title="${String(tr.syncError || 'Queued for Google sign-in').replace(/"/g, '&quot;')}">pending</span>`
+              ? `<span class="text-[8px] px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 border border-amber-400/35 ml-1 font-semibold" title="${escapeHtml(tr.syncError || 'Queued for Google sign-in')}">pending</span>`
               : tr.syncStatus === 'failed'
-                ? `<span class="text-[8px] px-1.5 py-0.2 rounded bg-rose-500/25 text-rose-200 border border-rose-400/45 ml-1 font-semibold" title="${String(tr.syncError || 'Sync failed').replace(/"/g, '&quot;')}">failed</span>`
+                ? `<span class="text-[8px] px-1.5 py-0.2 rounded bg-rose-500/25 text-rose-200 border border-rose-400/45 ml-1 font-semibold" title="${escapeHtml(tr.syncError || 'Sync failed')}">failed</span>`
                 : '<span class="text-[8px] px-1.5 py-0.2 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-400/30 ml-1">synced</span>';
           item.innerHTML = `
             <div class="min-w-0 truncate">
-              <span class="font-bold ${isBuy ? 'text-emerald-300' : 'text-rose-300'}">${tr.side}</span>
-              <span class="text-white font-semibold ml-1">${tr.shares} ${tr.symbol}</span>
-              <span class="text-slate-400 text-[10px] ml-1">${tr.time}</span>${badge}
+              <span class="font-bold ${isBuy ? 'text-emerald-300' : 'text-rose-300'}">${escapeHtml(tr.side)}</span>
+              <span class="text-white font-semibold ml-1">${escapeHtml(tr.shares)} ${escapeHtml(tr.symbol)}</span>
+              <span class="text-slate-400 text-[10px] ml-1">${escapeHtml(tr.time)}</span>${badge}
             </div>
             <span class="mono text-slate-200 shrink-0">₹${Number(tr.total).toLocaleString('en-IN', { maximumFractionDigits: 0 })}</span>
           `;
@@ -3104,7 +3116,11 @@
         btn.className = active
           ? 'px-3 py-1.5 rounded-xl text-xs font-bold bg-cyan-500/25 text-white border border-cyan-400/60 cursor-pointer whitespace-nowrap'
           : 'px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-900/80 text-slate-300 hover:text-white border border-slate-700 cursor-pointer whitespace-nowrap';
-        btn.innerHTML = `${st.symbol} <span class="mono ml-1 ${isUp ? 'text-emerald-300' : 'text-rose-300'}">₹${Number(st.price).toFixed(1)}</span>`;
+        btn.textContent = `${st.symbol} `;
+        const pxSpan = document.createElement('span');
+        pxSpan.className = `mono ml-1 ${isUp ? 'text-emerald-300' : 'text-rose-300'}`;
+        pxSpan.textContent = `₹${Number(st.price).toFixed(1)}`;
+        btn.appendChild(pxSpan);
         btn.addEventListener('click', () => {
           uiState.selectedSymbol = st.symbol;
           renderFullscreenChips();
@@ -3260,13 +3276,13 @@
         row.className = 'bg-slate-950/75 border border-amber-500/25 rounded-xl p-2.5 text-xs';
         row.innerHTML = `
           <div class="flex justify-between gap-2 mb-1">
-            <div class="font-semibold text-white truncate">${item.title}</div>
-            <div class="mono font-bold text-amber-300 shrink-0">${AuraStore.formatINR(item.price)}</div>
+            <div class="font-semibold text-white truncate">${escapeHtml(item.title)}</div>
+            <div class="mono font-bold text-amber-300 shrink-0">${escapeHtml(AuraStore.formatINR(item.price))}</div>
           </div>
-          <div class="text-[10px] text-slate-400 mb-2">${item.category} • ${hrsLeft}h hold left</div>
+          <div class="text-[10px] text-slate-400 mb-2">${escapeHtml(item.category)} • ${hrsLeft}h hold left</div>
           <div class="flex gap-1.5">
-            <button data-buy="${item.id}" class="flex-1 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-300 border border-emerald-400/35 font-semibold text-[11px] cursor-pointer">Buy Now</button>
-            <button data-del="${item.id}" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-rose-950/60 text-slate-300 hover:text-rose-300 text-[11px] cursor-pointer">Remove</button>
+            <button data-buy="1" class="flex-1 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-300 border border-emerald-400/35 font-semibold text-[11px] cursor-pointer">Buy Now</button>
+            <button data-del="1" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-rose-950/60 text-slate-300 hover:text-rose-300 text-[11px] cursor-pointer">Remove</button>
           </div>
         `;
         row.querySelector('[data-buy]').addEventListener('click', () => {
@@ -3414,10 +3430,10 @@
               : '';
         li.innerHTML = `
           <div class="truncate pr-2">
-            <div class="text-slate-200 font-medium truncate text-[11px]">${tx.name}</div>
-            <div class="text-[10px] text-slate-400">${tx.category} • ${tx.time}${statusBadge}</div>
+            <div class="text-slate-200 font-medium truncate text-[11px]">${escapeHtml(tx.name)}</div>
+            <div class="text-[10px] text-slate-400">${escapeHtml(tx.category)} • ${escapeHtml(tx.time)}${statusBadge}</div>
           </div>
-          <span class="mono font-semibold text-[11px] ${tx.amount < 0 ? 'text-sky-300' : 'text-emerald-300'} shrink-0">${tx.amount < 0 ? '+' : '-'}${AuraStore.formatINR(Math.abs(tx.amount))}</span>
+          <span class="mono font-semibold text-[11px] ${tx.amount < 0 ? 'text-sky-300' : 'text-emerald-300'} shrink-0">${tx.amount < 0 ? '+' : '-'}${escapeHtml(AuraStore.formatINR(Math.abs(tx.amount)))}</span>
         `;
         listEl.appendChild(li);
       });
