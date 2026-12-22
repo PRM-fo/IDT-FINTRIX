@@ -186,6 +186,29 @@
     return { user: formatUser(data.user), state: loadState() };
   }
 
+  async function sendWelcomeEmailIfNeeded() {
+    const client = getClient();
+    if (!client || !currentUser) return;
+    if (currentStateCache && currentStateCache.welcomeEmailSent) return;
+    try {
+      const { data, error } = await client.functions.invoke('send-welcome-email', {
+        body: { origin: global.location.origin }
+      });
+      if (error) {
+        console.warn('[AuraStore] Welcome email skipped/failed:', error.message || error);
+        return;
+      }
+      if (data && data.ok) {
+        if (currentStateCache) {
+          currentStateCache.welcomeEmailSent = true;
+          saveState(currentStateCache);
+        }
+      }
+    } catch (err) {
+      console.warn('[AuraStore] Welcome email error:', (err && err.message) || err);
+    }
+  }
+
   async function signUp(email, password, displayName) {
     const client = getClient();
     if (!client) return { error: 'Supabase client not loaded.' };
@@ -199,6 +222,7 @@
       currentUser = data.user;
       await seedStarterDataForUser(data.user);
       await fetchAndHydrateState(true);
+      sendWelcomeEmailIfNeeded();
       return { user: formatUser(data.user), state: loadState(), needsEmailConfirm: false };
     }
     return { user: data.user ? formatUser(data.user) : null, needsEmailConfirm: true };
@@ -350,7 +374,10 @@
 
     if (!stRes.data && seedIfMissing) {
       await seedStarterDataForUser(currentUser);
-      return fetchAndHydrateState(false);
+      const hydrated = await fetchAndHydrateState(false);
+      // Fires once for brand-new users (covers first-time Google sign-in & confirmed email signups).
+      sendWelcomeEmailIfNeeded();
+      return hydrated;
     }
 
     const prevStocks = (currentStateCache && currentStateCache.stocks) || [];
@@ -395,6 +422,10 @@
     const openingBalanceAmountVal = hasOpeningAmtCol
       ? (settings.opening_balance_amount !== null && settings.opening_balance_amount !== undefined ? Number(settings.opening_balance_amount) : null)
       : (prevCached.openingBalanceAmount ?? null);
+    const hasWelcomeCol = Object.prototype.hasOwnProperty.call(settings, 'welcome_email_sent');
+    const welcomeEmailSentVal = hasWelcomeCol
+      ? Boolean(settings.welcome_email_sent)
+      : Boolean(prevCached.welcomeEmailSent);
 
     const state = {
       user: formatUser(currentUser),
@@ -404,6 +435,7 @@
       allowancesResetAt: resetAtVal,
       openingBalanceSent: openingBalanceSentVal,
       openingBalanceAmount: openingBalanceAmountVal,
+      welcomeEmailSent: welcomeEmailSentVal,
       monthlyIncome: Number(settings.monthly_income ?? 65000),
       savingsGoal: Number(settings.savings_goal ?? 25000),
       currentDay: Number(settings.current_day ?? 14),
