@@ -1,39 +1,85 @@
-# FINTRIX — Spatial Expense Tracker & Live Markets AR
+# FINTRIX
 
-An interactive WebGL/Three.js AR expense-tracking & live stock-trading simulation with a real-time Three.js-styled cross-device companion app.
+**See what you can afford before you pay.**
+
+FINTRIX is a browser-based 3D simulation of AR smart glasses for spending and stock tracking, built with Three.js, Supabase and Firebase. It was made by team VALUE ERROR at BMSIT&M for Innovation and Design Thinking.
+
+**[Live demo](https://fin-trix.vercel.app)** · **[Project site](https://fin-trix.netlify.app)**
+
+> The glasses, stock prices and bank feed are all simulated. No real money moves.
 
 ## Features
-- **Dual 3D Environments (`index.html`)**: Switch between **Luxury Mall Atrium** (16+ boutiques across ground & explorable 1st floor mezzanine including `FINTRIX LOUNGE`, `APEX GALLERY`, `FINTRIX SPA`, Roma Bar, Aether Studio, Sonic Lab, Maison Lumière, Chrono Genève, fluted travertine walls, Italian terrazzo PBR floor, brass orb chandeliers, dust motes) and **Night Street Market** (twilight skyline dome, wet reflective cobblestone puddles, brick facades, glowing Edison festoons, Kala Drop, ByteBazaar, spoked Chai & Momos cart with rising steam).
-- **Minimal Floating Bottom Bar & Free 1st-Floor Exploration**: Bottom bar holds only **AR ON** and **+ Expense**. Move freely across the entire ground floor, ride the central escalator up automatically, or press **E / Space** (up) and **Q / Shift** (down) to explore the 1st floor galleries and placeholder stores.
-- **Stocks & Trades Menu + Fullscreen AR Chart**: Toggle the **Stocks** drawer to watch maintained equities tick live every 2 seconds, inspect recent trades, buy/sell shares, or launch **Fullscreen AR** for a glowing real-time rising/falling market hologram.
-- **Floating 3D Sky Budget Map**: Mid-air holographic 5-category spending projection with floating labels, non-clipping savings ring, and a 30-day weekend-weighted cycle scrubber.
-- **2-Step Double-Confirmation Guard**: Any purchase crossing your allowance or category cap triggers a warning breakdown followed by a second confirmation with checkbox and 2-second cooldown.
-- **24h Impulse Cool-Off Hold & Periodic Bank Sync**: Full wishlist drawer plus configurable **1 hr / 3 hrs / 5 hrs / Manual** simulated bank feed refresh with countdown timer and pending vs. synced balance.
 
-## Cloud Architecture (Vercel + Supabase)
+| Feature | What it does |
+| --- | --- |
+| **Two 3D worlds** | A two-floor luxury mall and a night street market |
+| **Affordability check** | Green or red markers based on your allowance, category cap and wallet |
+| **Double-confirm guard** | Over-limit purchases need a warning, a checkbox and a 2-second wait |
+| **24h cool-off** | Hold an impulse buy in a wishlist instead of paying now |
+| **Sky budget map** | Five spending categories and a savings ring, projected in 3D |
+| **Stocks and trades** | Simulated prices every 2 seconds, buy/sell, fullscreen AR chart |
+| **Bank sync** | Simulated feed, refreshed every 1, 3 or 5 hours, or manually |
+| **Cross-device sync** | Live data through Supabase; transactions and trades also reach the Android app |
 
-FINTRIX runs **100% statically on Vercel** backed by **Supabase** (`Auth`, `PostgreSQL` with Row-Level Security, and `Realtime`), so logging into the same account on any device anywhere in the world mirrors your expenses, holds, bank sync, holdings, and trades live with zero separate backend server needed.
+## Controls
 
-- **Supabase Project:** `fintrix` (`ap-south-1` Mumbai) — configured in [supabase-config.js](file:///Users/pranav/Documents/IDT-FINTRIX/supabase-config.js) using only the public URL and publishable key.
-- **Desktop Login / Sign Up:** `/login.html` → redirects to `/index.html`
-- **Deploy to Vercel:** Push to `PRM-fo/IDT-FINTRIX` and Vercel deploys automatically using [vercel.json](file:///Users/pranav/Documents/IDT-FINTRIX/vercel.json) (no build step required!).
+| Key | Action |
+| --- | --- |
+| `E` or `Space` | Go up |
+| `Q` or `Shift` | Go down |
 
-> **Tip for Demo Sign-Ups:** If you want new accounts to skip email confirmation during demos, toggle off **Confirm email** under *Supabase Dashboard → Authentication → Sign In / Providers → Email*.
+Ride the central escalator to reach the first floor automatically.
 
-### Optional Local Preview
+## Tech stack
+
+- **Frontend:** static HTML and vanilla JavaScript, Three.js r128
+- **Data and auth:** Supabase (Auth, Postgres with Row-Level Security, Realtime, Edge Functions)
+- **Android sync:** Firebase Auth and a named Firestore database
+- **Hosting:** Vercel
+
+## Run locally
+
 ```bash
+git clone https://github.com/PRM-fo/IDT-FINTRIX.git
+cd IDT-FINTRIX
 python3 -m http.server 8000
 ```
-Open `http://127.0.0.1:8000/login.html` — it connects straight to Supabase cloud from localhost too! *(The legacy `server.py` SQLite backend is kept in the repo only as an offline fallback.)*
 
-## Fintrix Android App Sync (Firebase Named Firestore)
+Open <http://localhost:8000/login.html>. It connects to the hosted Supabase project, so no local database is needed.
 
-Implemented directly in pure browser JS ([firebase-config.js](file:///Users/pranav/Documents/IDT-FINTRIX/firebase-config.js) + [fintrix-firebase.js](file:///Users/pranav/Documents/IDT-FINTRIX/fintrix-firebase.js)) — original TypeScript reference modules are also kept in `lib/firebaseClient.ts` and `lib/fintrixSync.ts` alongside `.env.local.example`.
+## Deploy
 
-- **Project ID:** `gen-lang-client-0603982153`
-- **Named Firestore Database ID:** `ai-studio-android-fintrix-d3521cd2-0c31-47db-82fc-7c0541eb3282`
-- **Collection:** `/users/{uid}/transactions` (strictly matches Android `@DocumentId` schema: no `id` field, omits empty `note`, uses `serverTimestamp()`, normalizes categories to exact Android enums).
-- **One-Time Setup:**
-  1. In Firebase Console (`gen-lang-client-0603982153`) → **Project Settings → Your apps → Web (`</>`)**, copy `apiKey`, `messagingSenderId`, and `appId`.
-  2. Under **Authentication → Settings → Authorized domains**, add `fin-trix.vercel.app` and `localhost`.
-  3. Paste `apiKey` / `appId` into `firebase-config.js` (or right inside the **Android App Sync** card in the app's **Bank** panel), then click **Sign in with Google to Sync Android** using the same Google account as the Android app.
+Push to `PRM-fo/IDT-FINTRIX` and Vercel deploys using [`vercel.json`](vercel.json). The build step runs `build-env.mjs`, which writes the Firebase environment variables to `firebase-env.js`.
+
+## Android app sync
+
+Sync uses the Firebase project `gen-lang-client-0603982153` and the database `ai-studio-android-fintrix-d3521cd2-0c31-47db-82fc-7c0541eb3282`.
+
+1. In the Firebase Console, open **Project settings → Your apps → Web** and copy `apiKey` and `appId`.
+2. Under **Authentication → Settings → Authorized domains**, add `fin-trix.vercel.app` and `localhost`.
+3. Provide the two values in one of these ways:
+   - Set `NEXT_PUBLIC_FIREBASE_API_KEY` and `NEXT_PUBLIC_FIREBASE_APP_ID` in Vercel, then redeploy.
+   - Paste them into the **Android App Sync** card in the app's Bank panel.
+4. Click **Sign in with Google to Sync Android**, using the same account as on your phone.
+
+Transactions are written to `/users/{uid}/transactions` in the format the Android app expects.
+
+## Project structure
+
+| Path | Purpose |
+| --- | --- |
+| `index.html` | 3D simulation and HUD |
+| `login.html` | Sign in and sign up |
+| `aura-store.js` | Supabase data layer |
+| `fintrix-firebase.js` | Android sync |
+| `supabase-config.js` | Supabase URL and publishable key |
+| `firebase-config.js` | Firebase web config |
+| `supabase/` | Email templates and welcome-email function |
+| `lib/` | TypeScript reference modules |
+| `server.py` | Legacy SQLite backend, not used by the current app |
+
+## Notes
+
+- Only publishable keys belong in this repo. Never commit a Supabase `service_role` key.
+- The database schema is not included, so using your own Supabase project means creating the tables and policies yourself.
+- For demos only, you can skip email confirmation: **Supabase → Authentication → Sign In / Providers → Email → Confirm email** (off).
