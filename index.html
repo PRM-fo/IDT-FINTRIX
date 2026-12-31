@@ -1022,6 +1022,36 @@
             badge: 'LUXURY • CHRONO GENÈVE', price: 28500, category: 'Style & Apparel',
             actionText: 'Log Purchase (₹28,500)', type: 'item', offsetY: 0.58
           },
+          mall_verde: {
+            key: 'mall_verde', pinLabel: 'Diffuser • ₹2,499', title: 'VERDE Ceramic Diffuser Set',
+            badge: 'HOME & LIVING • VERDE BOTANICA', price: 2499, category: 'Groceries',
+            actionText: 'Log Purchase (₹2,499)', type: 'item', offsetY: 0.56
+          },
+          mall_sunglasses: {
+            key: 'mall_sunglasses', pinLabel: 'Eyewear • ₹6,990', title: 'SOLARIS Titanium Aviators',
+            badge: 'EYEWEAR • SOLARIS OPTICS', price: 6990, category: 'Style & Apparel',
+            actionText: 'Log Purchase (₹6,990)', type: 'item', offsetY: 0.52
+          },
+          mall_bag: {
+            key: 'mall_bag', pinLabel: 'Weekender • ₹9,490', title: 'NOIR Full-Grain Weekender',
+            badge: 'LEATHER • ATELIER NOIR', price: 9490, category: 'Style & Apparel',
+            actionText: 'Log Purchase (₹9,490)', type: 'item', offsetY: 0.6
+          },
+          mall_scarf: {
+            key: 'mall_scarf', pinLabel: 'Silk Scarf • ₹5,200', title: 'VELVET Mulberry Silk Scarf',
+            badge: 'TAILORING • VELVET COUTURE', price: 5200, category: 'Style & Apparel',
+            actionText: 'Log Purchase (₹5,200)', type: 'item', offsetY: 0.56
+          },
+          mall_hamper: {
+            key: 'mall_hamper', pinLabel: 'Pantry • ₹1,850', title: 'Artisan Pantry Hamper',
+            badge: 'GROCERIES • GOURMET MARKET', price: 1850, category: 'Groceries',
+            actionText: 'Log Purchase (₹1,850)', type: 'item', offsetY: 0.58
+          },
+          mall_dining: {
+            key: 'mall_dining', pinLabel: 'Dining • ₹1,650', title: 'Chef Tasting Menu for Two',
+            badge: 'DINING • VELVET LOUNGE', price: 1650, category: 'Dining & Cafes',
+            actionText: '1-Tap UPI Log (₹1,650)', type: 'item', offsetY: 0.58
+          },
           mall_directory: {
             key: 'mall_directory', pinLabel: '3D Sky Budget Map', title: 'Atrium Floating Finance Map',
             badge: 'SKY HOLOGRAM ANCHOR', price: 0, category: 'Analytics',
@@ -1552,33 +1582,12 @@
     const backBridge = new THREE.Mesh(new THREE.BoxGeometry(22, 0.35, 4.5), mezzMat);
     backBridge.position.set(0, 4.2, -9.5);
     mallGroup.add(backBridge);
-    const backRail = new THREE.Mesh(new THREE.BoxGeometry(11.4, 1.05, 0.06), glassMat);
+    const backRail = new THREE.Mesh(new THREE.BoxGeometry(22, 1.05, 0.06), glassMat);
     backRail.position.set(0, 4.9, -7.28);
     mallGroup.add(backRail);
-    const backStrip = new THREE.Mesh(new THREE.BoxGeometry(11.4, 0.05, 0.06), new THREE.MeshBasicMaterial({ color: 0xfde68a }));
+    const backStrip = new THREE.Mesh(new THREE.BoxGeometry(22, 0.05, 0.06), new THREE.MeshBasicMaterial({ color: 0xfde68a }));
     backStrip.position.set(0, 4.01, -7.28);
     mallGroup.add(backStrip);
-
-    // Animated Escalator
-    const escGroup = new THREE.Group();
-    escGroup.position.set(0, 0, -6.2);
-    mallGroup.add(escGroup);
-    [-0.78, 0.78].forEach((ex) => {
-      const side = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.9, 8.4), glassMat);
-      side.position.set(ex, 2.2, -2.5);
-      side.rotation.x = 0.52;
-      escGroup.add(side);
-    });
-    const mallEscSteps = [];
-    for (let i = 0; i < 18; i++) {
-      const step = new THREE.Mesh(
-        new THREE.BoxGeometry(1.36, 0.08, 0.34),
-        new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.75, roughness: 0.32 })
-      );
-      step.userData = { progress: i / 18 };
-      escGroup.add(step);
-      mallEscSteps.push(step);
-    }
 
     // Architectural Stone Planters, Realistic Layered Trees & Walnut Benches
     function addMallPlanter(x, z) {
@@ -1890,6 +1899,60 @@
           ring.position.y = 0.18; anchor.add(ring);
           const dial = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.025, 20), new THREE.MeshBasicMaterial({ color: 0xfef3c7 }));
           dial.rotation.x = Math.PI / 2; dial.position.set(0, 0.18, 0.01); anchor.add(dial);
+        } else if (propType === 'plant') {
+          const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.1, 0.22, 20), new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.35 }));
+          pot.position.y = 0.11; anchor.add(pot);
+          const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, 0.14, 10), new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.8 }));
+          stem.position.y = 0.26; anchor.add(stem);
+          [[-0.06, 0.31, 0.02], [0.06, 0.32, -0.02], [0, 0.36, 0]].forEach(([lx, ly, lz]) => {
+            const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.075, 14, 12), new THREE.MeshStandardMaterial({ color: 0x10b981, roughness: 0.55 }));
+            leaf.scale.set(1.2, 0.65, 0.9); leaf.position.set(lx, ly, lz); anchor.add(leaf);
+          });
+        } else if (propType === 'eyewear') {
+          const caseBox = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.07, 0.16), new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.35 }));
+          caseBox.position.y = 0.035; anchor.add(caseBox);
+          [-0.08, 0.08].forEach((lx) => {
+            const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.056, 0.016, 20), new THREE.MeshPhysicalMaterial({ color: 0x0284c7, metalness: 0.45, roughness: 0.1, transparent: true, opacity: 0.88 }));
+            lens.rotation.x = Math.PI / 2; lens.position.set(lx, 0.16, 0.02); anchor.add(lens);
+            const rim = new THREE.Mesh(new THREE.TorusGeometry(0.063, 0.008, 8, 22), brassMat);
+            rim.position.set(lx, 0.16, 0.02); anchor.add(rim);
+          });
+          const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.012, 0.012), brassMat);
+          bridge.position.set(0, 0.175, 0.02); anchor.add(bridge);
+        } else if (propType === 'bag') {
+          const body = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.22, 0.18), new THREE.MeshStandardMaterial({ color: 0x3f2319, roughness: 0.48, metalness: 0.08 }));
+          body.position.y = 0.11; body.castShadow = true; anchor.add(body);
+          const strap = new THREE.Mesh(new THREE.BoxGeometry(0.37, 0.03, 0.19), brassMat);
+          strap.position.y = 0.15; anchor.add(strap);
+          const handle = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.016, 10, 20, Math.PI), new THREE.MeshStandardMaterial({ color: 0x261510, roughness: 0.5 }));
+          handle.position.y = 0.22; anchor.add(handle);
+        } else if (propType === 'scarf') {
+          const fold1 = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.065, 0.22), new THREE.MeshStandardMaterial({ color: 0x7e22ce, roughness: 0.72 }));
+          fold1.position.y = 0.033; anchor.add(fold1);
+          const fold2 = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.06, 0.2), new THREE.MeshStandardMaterial({ color: 0xd8b4fe, roughness: 0.65 }));
+          fold2.position.set(0.01, 0.095, 0); fold2.rotation.y = 0.28; anchor.add(fold2);
+          const tag = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.012, 0.045), brassMat);
+          tag.position.set(0.08, 0.132, 0.05); anchor.add(tag);
+        } else if (propType === 'hamper') {
+          const basket = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.16, 0.24), new THREE.MeshStandardMaterial({ map: oakBenchPBR.map, color: 0x92643a, roughness: 0.75 }));
+          basket.position.y = 0.08; anchor.add(basket);
+          const jar1 = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.18, 16), new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.25 }));
+          jar1.position.set(-0.07, 0.21, 0); anchor.add(jar1);
+          const jar2 = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.14, 16), new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.25 }));
+          jar2.position.set(0.07, 0.19, 0.02); anchor.add(jar2);
+          const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.057, 0.057, 0.025, 16), brassMat);
+          lid.position.set(-0.07, 0.305, 0); anchor.add(lid);
+        } else if (propType === 'wine') {
+          const tray = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.03, 24), brassMat);
+          tray.position.y = 0.015; anchor.add(tray);
+          const btl = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.052, 0.24, 18), new THREE.MeshPhysicalMaterial({ color: 0x4c0519, roughness: 0.12, metalness: 0.1 }));
+          btl.position.set(-0.05, 0.14, 0); anchor.add(btl);
+          const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.028, 0.12, 14), new THREE.MeshPhysicalMaterial({ color: 0x4c0519, roughness: 0.12 }));
+          neck.position.set(-0.05, 0.31, 0); anchor.add(neck);
+          const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.012, 0.11, 14), glassMat);
+          glass.position.set(0.07, 0.13, 0.03); anchor.add(glass);
+          const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.07, 10), glassMat);
+          stem.position.set(0.07, 0.05, 0.03); anchor.add(stem);
         }
 
         if (hotspotKey) {
@@ -1906,19 +1969,19 @@
 
     // Ground Level Left Wing Corners
     buildCornerBoutique({ x: -7.8, z: -6.8, w: 5.5, title: 'MAISON LUMIÈRE', sub: 'PARFUMS & BEAUTY', wallCol: 0x2a2018, accent: '#f59e0b', bgHex: '#1c140c', hotspotKey: 'mall_perfume', propType: 'perfume' });
-    buildCornerBoutique({ x: -7.8, z: 5.8, w: 5.5, title: 'VERDE BOTANICA', sub: 'HOME & LIVING', wallCol: 0x182b24, accent: '#34d399', bgHex: '#0b1914' });
-    buildCornerBoutique({ x: -7.8, z: 11.4, w: 5.2, title: 'SOLARIS OPTICS', sub: 'LUXURY EYEWEAR', wallCol: 0x1d2534, accent: '#7dd3fc', bgHex: '#0b1220' });
+    buildCornerBoutique({ x: -7.8, z: 5.8, w: 5.5, title: 'VERDE BOTANICA', sub: 'HOME & LIVING', wallCol: 0x182b24, accent: '#34d399', bgHex: '#0b1914', hotspotKey: 'mall_verde', propType: 'plant' });
+    buildCornerBoutique({ x: -7.8, z: 11.4, w: 5.2, title: 'SOLARIS OPTICS', sub: 'LUXURY EYEWEAR', wallCol: 0x1d2534, accent: '#7dd3fc', bgHex: '#0b1220', hotspotKey: 'mall_sunglasses', propType: 'eyewear' });
 
     // Ground Level Right Wing Corners
     buildCornerBoutique({ x: 7.8, z: -6.8, rotY: Math.PI, w: 5.5, title: 'CHRONO GENÈVE', sub: 'SWISS TIMEPIECES', wallCol: 0x1b1917, accent: '#eab308', bgHex: '#12100d', hotspotKey: 'mall_watch', propType: 'watch' });
-    buildCornerBoutique({ x: 7.8, z: 5.8, rotY: Math.PI, w: 5.5, title: 'ATELIER NOIR', sub: 'LEATHER & TRAVEL', wallCol: 0x261d24, accent: '#fb7185', bgHex: '#160d14' });
-    buildCornerBoutique({ x: 7.8, z: 11.4, rotY: Math.PI, w: 5.2, title: 'VELVET COUTURE', sub: 'TAILORING & SILK', wallCol: 0x221d2d, accent: '#c084fc', bgHex: '#130e1c' });
+    buildCornerBoutique({ x: 7.8, z: 5.8, rotY: Math.PI, w: 5.5, title: 'ATELIER NOIR', sub: 'LEATHER & TRAVEL', wallCol: 0x261d24, accent: '#fb7185', bgHex: '#160d14', hotspotKey: 'mall_bag', propType: 'bag' });
+    buildCornerBoutique({ x: 7.8, z: 11.4, rotY: Math.PI, w: 5.2, title: 'VELVET COUTURE', sub: 'TAILORING & SILK', wallCol: 0x221d2d, accent: '#c084fc', bgHex: '#130e1c', hotspotKey: 'mall_scarf', propType: 'scarf' });
 
-    // Rear Ground Corners Flanking the Escalator
-    buildCornerBoutique({ x: -4.1, z: -10.8, rotY: -Math.PI / 2, w: 5.6, h: 3.7, title: 'GOURMET MARKET', sub: 'ARTISAN PANTRY', wallCol: 0x1e2b26, accent: '#4ade80', bgHex: '#0d1914' });
-    buildCornerBoutique({ x: 4.1, z: -10.8, rotY: -Math.PI / 2, w: 5.6, h: 3.7, title: 'VELVET LOUNGE', sub: 'FINE DINING & WINE', wallCol: 0x2b1f22, accent: '#f9a8d4', bgHex: '#180f12' });
+    // Rear Ground Stores (escalator removed; ground floor only)
+    buildCornerBoutique({ x: -4.1, z: -10.8, rotY: -Math.PI / 2, w: 5.6, h: 3.7, title: 'GOURMET MARKET', sub: 'ARTISAN PANTRY', wallCol: 0x1e2b26, accent: '#4ade80', bgHex: '#0d1914', hotspotKey: 'mall_hamper', propType: 'hamper' });
+    buildCornerBoutique({ x: 4.1, z: -10.8, rotY: -Math.PI / 2, w: 5.6, h: 3.7, title: 'VELVET LOUNGE', sub: 'FINE DINING & WINE', wallCol: 0x2b1f22, accent: '#f9a8d4', bgHex: '#180f12', hotspotKey: 'mall_dining', propType: 'wine' });
 
-    // Upper Mezzanine (Level 2) Gallery Storefronts — Covers ALL Upper Edges + Placeholder Stores!
+    // Upper Mezzanine (Level 2) Architectural Facades (visual only — no public access)
     buildCornerBoutique({ x: -8.6, y: 4.38, z: -6.8, w: 5.5, h: 3.9, title: 'SILK & CO.', sub: 'LEVEL 2 • COUTURE', wallCol: 0x252030, accent: '#c4b5fd', bgHex: '#130e1c', propType: 'perfume' });
     buildCornerBoutique({ x: -8.6, y: 4.38, z: -0.5, w: 5.8, h: 3.9, title: 'SKYLINE CINEMA', sub: 'IMAX & LOUNGE • L2', wallCol: 0x162032, accent: '#38bdf8', bgHex: '#09111f' });
     buildCornerBoutique({ x: -8.6, y: 4.38, z: 5.8, w: 5.5, h: 3.9, title: 'FINTRIX SPA', sub: 'WELLNESS & SALON • L2', wallCol: 0x192826, accent: '#5eead4', bgHex: '#0a1615' });
@@ -1926,9 +1989,9 @@
     buildCornerBoutique({ x: 8.6, y: 4.38, z: -0.5, rotY: Math.PI, w: 5.8, h: 3.9, title: 'ORBIT BOOKS', sub: 'GALLERY & CAFE • L2', wallCol: 0x1c2533, accent: '#93c5fd', bgHex: '#0c1420', propType: 'watch' });
     buildCornerBoutique({ x: 8.6, y: 4.38, z: 5.8, rotY: Math.PI, w: 5.5, h: 3.9, title: 'ZEN BISTRO', sub: 'ASIAN FUSION • L2', wallCol: 0x2b1e1c, accent: '#fb923c', bgHex: '#180f0c' });
 
-    // Rear 1st Floor Bridge Placeholder Stores (Explorable at y = 4.38!)
-    buildCornerBoutique({ x: -5.2, y: 4.38, z: -11.0, rotY: -Math.PI / 2, w: 4.6, h: 3.7, title: 'FINTRIX LOUNGE', sub: 'TRADING DECK • 1F', wallCol: 0x13222e, accent: '#22d3ee', bgHex: '#08131d', propType: 'watch' });
-    buildCornerBoutique({ x: 5.2, y: 4.38, z: -11.0, rotY: -Math.PI / 2, w: 4.6, h: 3.7, title: 'APEX GALLERY', sub: 'ART & DESIGN • 1F', wallCol: 0x231b2b, accent: '#e879f9', bgHex: '#120c18', propType: 'perfume' });
+    // Rear Upper Level Architectural Facades (visual only — no public access)
+    buildCornerBoutique({ x: -5.2, y: 4.38, z: -11.0, rotY: -Math.PI / 2, w: 4.6, h: 3.7, title: 'FINTRIX LOUNGE', sub: 'TRADING DECK • L2', wallCol: 0x13222e, accent: '#22d3ee', bgHex: '#08131d', propType: 'watch' });
+    buildCornerBoutique({ x: 5.2, y: 4.38, z: -11.0, rotY: -Math.PI / 2, w: 4.6, h: 3.7, title: 'APEX GALLERY', sub: 'ART & DESIGN • L2', wallCol: 0x231b2b, accent: '#e879f9', bgHex: '#120c18', propType: 'perfume' });
 
     // 1st Floor Mezzanine Placeholder Lounge Pods & Display Kiosks
     [-6.9, 6.9].forEach((kx, idx) => {
@@ -3859,7 +3922,6 @@
         }
       } else {
         const moveSpeed = 3.6 * dt;
-        const vertSpeed = 2.8 * dt;
         const fwd = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
         const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
         let moved = false;
@@ -3867,25 +3929,12 @@
         if (keysPressed['KeyS'] || keysPressed['ArrowDown']) { camera.position.addScaledVector(fwd, -moveSpeed); moved = true; }
         if (keysPressed['KeyA'] || keysPressed['ArrowLeft']) { camera.position.addScaledVector(right, -moveSpeed); moved = true; }
         if (keysPressed['KeyD'] || keysPressed['ArrowRight']) { camera.position.addScaledVector(right, moveSpeed); moved = true; }
-        // Free vertical roam to explore the 1st floor (E/Space = up, Q/Shift = down)
-        if (keysPressed['KeyE'] || keysPressed['Space']) { camera.position.y += vertSpeed; moved = true; }
-        if (keysPressed['KeyQ'] || keysPressed['ShiftLeft'] || keysPressed['ShiftRight']) { camera.position.y -= vertSpeed; moved = true; }
-
-        // Smooth escalator ramp ride in Mall mode
-        if (getActiveEnv() === 'mall' && Math.abs(camera.position.x) < 0.95 && camera.position.z < -5.8 && camera.position.z > -11.4) {
-          const t = Math.max(0, Math.min(1, (-5.8 - camera.position.z) / 5.2));
-          const escFloorY = 1.72 + t * 4.28;
-          if (Math.abs(camera.position.y - escFloorY) < 1.35) {
-            camera.position.y += (escFloorY - camera.position.y) * Math.min(1, dt * 8);
-            moved = true;
-          }
-        }
 
         if (moved) {
-          // Generous barrier-free bounds across ground floor, escalator & 1st floor galleries
+          // Ground-floor only bounds (flying and upper-floor access removed)
           camera.position.x = Math.max(-9.8, Math.min(9.8, camera.position.x));
-          camera.position.z = Math.max(-11.4, Math.min(14.0, camera.position.z));
-          camera.position.y = Math.max(1.25, Math.min(7.2, camera.position.y));
+          camera.position.z = Math.max(-9.2, Math.min(14.0, camera.position.z));
+          camera.position.y = 1.65;
           const look = new THREE.Vector3(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
           currentLookAt.copy(camera.position).add(look);
         }
@@ -3897,11 +3946,6 @@
       updateWalkers(env, dt, elapsed);
 
       if (env === 'mall') {
-        mallEscSteps.forEach((step) => {
-          step.userData.progress = (step.userData.progress + dt * 0.14) % 1;
-          const p = step.userData.progress;
-          step.position.set(0, p * 4.2, -p * 5.0);
-        });
         mallSneaker.rotation.y = 0.65 + Math.sin(elapsed * 0.85) * 0.4;
         mallPhones.rotation.y = -0.55 + Math.cos(elapsed * 0.85) * 0.4;
         mallDustPoints.forEach((m) => {
